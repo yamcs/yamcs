@@ -198,8 +198,14 @@ public class TimelineApi extends AbstractTimelineApi<Context> {
             item.setDescription(request.getDescription());
         }
 
-        if (request.hasAutoStart() && item instanceof TimelineActivity ta) {
-            ta.setAutoStart(request.getAutoStart());
+        if (item instanceof TimelineActivity ta) {
+            if (request.hasAutoStart()) {
+                ta.setAutoStart(request.getAutoStart());
+            }
+            if (ta.getActivityDefinition() != null && ta.isAutoStart()) {
+                ctx.checkSystemPrivilege(SystemPrivilege.ControlActivities);
+            }
+            ta.setOwner(ctx.user.getName());
         }
 
         var tags = new ArrayList<>(request.getTagsList());
@@ -730,7 +736,7 @@ public class TimelineApi extends AbstractTimelineApi<Context> {
         UUID uuid = verifyUuid(request.hasId(), request.getId());
 
         var scheduler = timelineService.getActivityScheduler();
-        scheduler.startActivity(uuid.toString()).whenComplete((activity, err) -> {
+        scheduler.startActivity(uuid.toString(), ctx.user).whenComplete((activity, err) -> {
             if (err != null) {
                 Throwable cause = (err instanceof CompletionException) ? err.getCause() : err;
                 if (cause instanceof IllegalArgumentException || cause instanceof IllegalStateException) {
