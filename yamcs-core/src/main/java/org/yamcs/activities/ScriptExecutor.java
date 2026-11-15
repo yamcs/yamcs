@@ -55,7 +55,9 @@ public class ScriptExecutor implements ActivityExecutor {
                 .withElementType(OptionType.STRING)
                 .withDefault(yamcs.getConfigDirectory().resolve("scripts").toString());
 
-        spec.addOption("impersonateCaller", OptionType.BOOLEAN).withDefault(true);
+        spec.addOption("impersonateCaller", OptionType.BOOLEAN).withDefault(true)
+                .withDeprecationMessage("remove this property. In a future version, scripts will always receive "
+                        + "an API key of the user that runs the activity");
 
         spec.addOption("fileAssociations", OptionType.MAP)
                 .withSpec(Spec.ANY)

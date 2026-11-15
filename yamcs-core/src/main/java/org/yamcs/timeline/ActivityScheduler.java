@@ -30,6 +30,7 @@ import org.yamcs.logging.Log;
 import org.yamcs.protobuf.ExecutionStatus;
 import org.yamcs.protobuf.StartCondition;
 import org.yamcs.protobuf.TimelineItemType;
+import org.yamcs.security.User;
 import org.yamcs.time.TimeService;
 import org.yamcs.yarch.SqlBuilder;
 import org.yamcs.yarch.YarchDatabase;
@@ -120,7 +121,7 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
         notifyStopped();
     }
 
-    public CompletableFuture<Activity> startActivity(String id) {
+    public CompletableFuture<Activity> startActivity(String id, User user) {
         return CompletableFuture.supplyAsync(() -> {
             TimelineActivity activity = readyToStart.remove(id);
 
@@ -139,7 +140,7 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
                 throw new IllegalArgumentException("No activity found with ID " + id);
             }
 
-            return doStartActivity(activity);
+            return doStartActivity(activity, user);
 
         }, executor);
     }
@@ -268,7 +269,7 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
                 break;
             } else {
                 if (nextActivity.autoStart) {
-                    doStartActivity(nextActivity);
+                    startAsOwner(nextActivity);
                 } else {
                     log.debug("Marking activity {} as ready", nextActivity.displayName());
                     nextActivity.setStatus(ExecutionStatus.READY);
@@ -375,7 +376,7 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
         if (start) {
             if (activity.autoStart) {
                 log.debug("Starting activity {}", activity.displayName());
-                doStartActivity(activity);
+                startAsOwner(activity);
             } else {
                 if (activity.getStatus() != ExecutionStatus.READY) {
                     log.debug("Marking activity {} as ready", activity.displayName());
@@ -397,8 +398,36 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
         }
     }
 
-    private Activity doStartActivity(TimelineActivity item) {
-        var systemUser = YamcsServer.getServer().getSecurityStore().getSystemUser();
+    private void startAsOwner(TimelineActivity item) {
+        var securityStore = YamcsServer.getServer().getSecurityStore();
+        var owner = item.getOwner();
+        if (owner == null) { // Items created before owners were recorded
+            doStartActivity(item, securityStore.getSystemUser());
+            return;
+        }
+
+        User user;
+        if (owner.equals(securityStore.getSystemUser().getName())) {
+            user = securityStore.getSystemUser();
+        } else if (owner.equals(securityStore.getGuestUser().getName())) {
+            user = securityStore.getGuestUser();
+        } else {
+            user = securityStore.getUserFromCache(owner);
+        }
+        if (user == null) {
+            user = securityStore.getDirectory().getUser(owner);
+        }
+        if (user == null || !user.isActive()) {
+            log.warn("Not starting activity {}: owner '{}' not found or inactive", item.displayName(), owner);
+            item.setStatus(ExecutionStatus.FAILED);
+            item.setFailureReason("Owner '" + owner + "' not found or inactive");
+            timelineItemDb.updateItem(item);
+            return;
+        }
+        doStartActivity(item, user);
+    }
+
+    private Activity doStartActivity(TimelineActivity item, User user) {
         log.debug("Starting activity {}", item.displayName());
         Activity activity;
         var label = item.getName();
@@ -407,11 +436,11 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
             activity = activityService.prepareActivity(
                     ActivityService.ACTIVITY_TYPE_MANUAL,
                     Map.of("name", item.getName()),
-                    systemUser, label);
+                    user, label);
         } else {
             var executorType = def.getType();
             var executorArgs = GpbWellKnownHelper.toJava(def.getArgs());
-            activity = activityService.prepareActivity(executorType, executorArgs, systemUser, label);
+            activity = activityService.prepareActivity(executorType, executorArgs, user, label);
         }
         ongoingActivitiesByRunId.put(activity.getId(), item);
 
@@ -419,7 +448,7 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
         item.addRun(activity.getId());
         timelineItemDb.updateItem(item);
 
-        activityService.startActivity(activity, systemUser);
+        activityService.startActivity(activity, user);
 
         return activity;
     }

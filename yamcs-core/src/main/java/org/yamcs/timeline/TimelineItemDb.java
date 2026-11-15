@@ -63,6 +63,7 @@ public class TimelineItemDb implements ItemProvider {
     public static final String CNAME_PREDECESSORS = "predecessors";
     public static final String CNAME_PREDECESSORS_START_CONDITIONS = "predecessors_start_conditions";
     public static final String CNAME_RUNS = "runs";
+    public static final String CNAME_OWNER = "owner";
     public static final String CRIT_KEY_QUERY = "query";
 
     static {
@@ -81,6 +82,7 @@ public class TimelineItemDb implements ItemProvider {
         TIMELINE_DEF.addColumn(CNAME_AUTO_START, DataType.BOOLEAN);
         TIMELINE_DEF.addColumn(CNAME_PREDECESSORS, DataType.array(DataType.UUID));
         TIMELINE_DEF.addColumn(CNAME_PREDECESSORS_START_CONDITIONS, DataType.array(DataType.ENUM));
+        TIMELINE_DEF.addColumn(CNAME_OWNER, DataType.STRING);
     }
     final Log log;
     final private ReadWriteLock rwlock = new ReentrantReadWriteLock();
