@@ -354,14 +354,14 @@
 
 	<repositories>
 		<repository>
-			<id>yamcs</id>
+			<id>yamcs-releases</id>
 			<url>https://maven.yamcs.org/releases</url>
 		</repository>
 	</repositories>
 
 	<pluginRepositories>
 		<pluginRepository>
-			<id>yamcs</id>
+			<id>yamcs-releases</id>
 			<url>https://maven.yamcs.org/releases</url>
 		</pluginRepository>
 	</pluginRepositories>
