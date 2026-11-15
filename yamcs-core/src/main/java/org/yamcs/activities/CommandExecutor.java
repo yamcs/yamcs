@@ -99,8 +99,12 @@ public class CommandExecutor implements ActivityExecutor {
 
         Stream stream = null;
         if (args.containsKey("stream")) {
+            var streamName = YConfiguration.getString(args, "stream");
             var ydb = YarchDatabase.getInstance(yamcsInstance);
-            stream = ydb.getStream(yamcsInstance);
+            stream = ydb.getStream(streamName);
+            if (stream == null) {
+                throw new IllegalArgumentException("Unknown stream '" + streamName + "'");
+            }
         }
         return new CommandExecution(activityService, this,
                 activity, processor, commandName, commandArgs, commandExtra, stream, caller);
