@@ -41,6 +41,7 @@ public class AbstractStaxReader implements AutoCloseable {
         // see https://rules.sonarsource.com/java/RSPEC-2755
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
 
         return factory.createXMLEventReader(in);
     }
