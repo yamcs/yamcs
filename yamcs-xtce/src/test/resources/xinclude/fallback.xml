@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem name="Main" xmlns="http://www.omg.org/spec/XTCE/20180204"
+	xmlns:xi="http://www.w3.org/2001/XInclude">
+	<TelemetryMetaData>
+		<!-- exists: the fallback is not used -->
+		<xi:include href="types.xml">
+			<xi:fallback>
+				<ParameterTypeSet>
+					<IntegerParameterType name="float_t" />
+				</ParameterTypeSet>
+			</xi:fallback>
+		</xi:include>
+		<!-- missing: the fallback is used, including its nested xi:include -->
+		<xi:include href="does-not-exist.xml">
+			<xi:fallback>
+				<ParameterSet>
+					<Parameter name="fromFallback" parameterTypeRef="float_t" />
+				</ParameterSet>
+				<AlgorithmSet>
+					<CustomAlgorithm name="algo">
+						<AlgorithmText language="JavaScript">
+							<xi:include href="does-not-exist.js" parse="text">
+								<xi:fallback>// no code</xi:fallback>
+							</xi:include>
+						</AlgorithmText>
+					</CustomAlgorithm>
+				</AlgorithmSet>
+			</xi:fallback>
+		</xi:include>
+	</TelemetryMetaData>
+</SpaceSystem>

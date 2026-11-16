@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Included as the TelemetryMetaData of the Main space system -->
+<TelemetryMetaData xmlns="http://www.omg.org/spec/XTCE/20180204"
+	xmlns:xi="http://www.w3.org/2001/XInclude">
+	<ParameterTypeSet>
+		<IntegerParameterType name="uint8_t" signed="false">
+			<IntegerDataEncoding sizeInBits="8" />
+		</IntegerParameterType>
+	</ParameterTypeSet>
+	<ParameterSet>
+		<Parameter name="in" parameterTypeRef="uint8_t" />
+		<Parameter name="out" parameterTypeRef="uint8_t" />
+	</ParameterSet>
+	<AlgorithmSet>
+		<CustomAlgorithm name="double">
+			<AlgorithmText language="JavaScript">
+				<xi:include href="double.js" parse="text" />
+			</AlgorithmText>
+			<InputSet>
+				<InputParameterInstanceRef parameterRef="in" inputName="x" />
+			</InputSet>
+			<OutputSet>
+				<OutputParameterRef parameterRef="out" outputName="y" />
+			</OutputSet>
+		</CustomAlgorithm>
+	</AlgorithmSet>
+</TelemetryMetaData>

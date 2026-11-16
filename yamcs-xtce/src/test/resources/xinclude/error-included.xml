@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<TelemetryMetaData xmlns="http://www.omg.org/spec/XTCE/20180204">
+	<AlgorithmSet>
+		<CustomAlgorithm name="bad">
+			<AlgorithmText language="Cobol">nope</AlgorithmText>
+		</CustomAlgorithm>
+	</AlgorithmSet>
+</TelemetryMetaData>

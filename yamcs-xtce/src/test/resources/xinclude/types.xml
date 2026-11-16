@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<ParameterTypeSet xmlns="http://www.omg.org/spec/XTCE/20180204">
+	<FloatParameterType name="float_t">
+		<FloatDataEncoding sizeInBits="32" />
+	</FloatParameterType>
+</ParameterTypeSet>
