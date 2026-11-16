@@ -316,14 +316,16 @@ public class ArgumentTypeProcessor {
         } else if (type instanceof FloatArgumentType floatType) {
             Double d = (Double) o;
             FloatValidRange vr = floatType.getValidRange();
-            if (vr != null) {
-                if (!ValidRangeChecker.checkFloatRange(vr, d)) {
+            if (floatType.getSizeInBits() <= 32) {
+                float f = d.floatValue();
+                if (vr != null && !ValidRangeChecker.checkFloat32Range(vr, f)) {
+                    throw new ErrorInCommand("Value " + f + " is not in the range " + vr);
+                }
+                return ValueUtility.getFloatValue(f);
+            } else {
+                if (vr != null && !ValidRangeChecker.checkFloatRange(vr, d)) {
                     throw new ErrorInCommand("Value " + d + " is not in the range " + vr);
                 }
-            }
-            if (floatType.getSizeInBits() <= 32) {
-                return ValueUtility.getFloatValue(d.floatValue());
-            } else {
                 return ValueUtility.getDoubleValue(d);
             }
         } else if (type instanceof StringArgumentType stringType) {
