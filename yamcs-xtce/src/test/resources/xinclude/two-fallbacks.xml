@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem name="Main" xmlns="http://www.omg.org/spec/XTCE/20180204"
+	xmlns:xi="http://www.w3.org/2001/XInclude">
+	<xi:include href="does-not-exist.xml">
+		<xi:fallback />
+		<xi:fallback />
+	</xi:include>
+</SpaceSystem>

@@ -12,14 +12,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
-import javax.xml.XMLConstants;
 import javax.xml.namespace.QName;
+import javax.xml.stream.Location;
 import javax.xml.stream.XMLEventReader;
-import javax.xml.stream.XMLInputFactory;
 import javax.xml.stream.XMLStreamConstants;
 import javax.xml.stream.XMLStreamException;
 import javax.xml.stream.events.Attribute;
@@ -32,6 +32,8 @@ import org.yamcs.YConfiguration;
 import org.yamcs.utils.GlobFileFinder;
 import org.yamcs.xtce.SequenceContainer;
 import org.yamcs.xtce.SpaceSystem;
+import org.yamcs.xtce.xml.AbstractStaxReader;
+import org.yamcs.xtce.xml.XtceLoadException;
 import org.yamcs.xtce.xml.XtceStaxReader;
 
 /**
@@ -67,6 +69,9 @@ public class XtceLoader implements SpaceSystemLoader {
     boolean autoPacketNames = true;
     Set<String> excludedContainers;
     private final String configHash;
+    private transient List<String> filesWithIncludes;
+    // files included by the loaded XTCE files, used to check the validity of the serialized MDB
+    private transient Set<Path> includedFiles;
 
     // maps files to space system name
     Map<String, String> ss2file;
@@ -117,8 +122,23 @@ public class XtceLoader implements SpaceSystemLoader {
         String configName = getConfigName();
         while ((line = consistencyDateFile.readLine()) != null) {
             if (line.startsWith("XTCE ")) {
-                String version = line.substring(5);
-                return (!version.equals(configName));
+                // configName, followed by tab-separated "<lastModified> <path>" entries for included files
+                String[] parts = line.substring(5).split("\t");
+                if (!parts[0].equals(configName)) {
+                    return true;
+                }
+                for (int i = 1; i < parts.length; i++) {
+                    int idx = parts[i].indexOf(' ');
+                    if (idx == -1) {
+                        return true;
+                    }
+                    String path = parts[i].substring(idx + 1);
+                    if (!parts[i].substring(0, idx).equals(Long.toString(new File(path).lastModified()))) {
+                        log.debug("Included file {} has changed", path);
+                        return true;
+                    }
+                }
+                return false;
             }
         }
         return true;
@@ -127,17 +147,7 @@ public class XtceLoader implements SpaceSystemLoader {
     private String getVersionFromXTCEFile(String xtceFileName) {
         File file = new File(xtceFileName);
         try (InputStream in = new FileInputStream(xtceFileName)) {
-            XMLInputFactory factory = XMLInputFactory.newInstance();
-            // Merge multiple character data blocks into a single event (e.g. algorithm text)
-            factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
-
-            // Sonarqube suggestion to protect Java XML Parsers from XXE attack
-            // see https://rules.sonarsource.com/java/RSPEC-2755
-            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
-            factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
-            factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
-
-            XMLEventReader xmlEventReader = factory.createXMLEventReader(in);
+            XMLEventReader xmlEventReader = AbstractStaxReader.createInputFactory().createXMLEventReader(in);
 
             while (xmlEventReader.hasNext()) {
                 XMLEvent xmlEvent = xmlEventReader.nextEvent();
@@ -161,6 +171,8 @@ public class XtceLoader implements SpaceSystemLoader {
     public List<SpaceSystem> loadList() throws ConfigurationException, DatabaseLoadException {
         List<SpaceSystem> result = new ArrayList<>();
         ss2file = new HashMap<>();
+        filesWithIncludes = new ArrayList<>();
+        includedFiles = new LinkedHashSet<>();
         for (String xtceFileName : xtceFileNames) {
             try {
                 SpaceSystem ss = doLoad(xtceFileName);
@@ -169,7 +181,15 @@ public class XtceLoader implements SpaceSystemLoader {
             } catch (FileNotFoundException e) {
                 throw new ConfigurationException("XTCE file not found: " + xtceFileName);
             } catch (XMLStreamException e) {
-                throw new DatabaseLoadException("Cannot parse file: '" + xtceFileName + ": " + e.toString(), e);
+                Location loc = e.getLocation();
+                String fn = (loc != null && loc.getSystemId() != null) ? loc.getSystemId() : xtceFileName;
+                throw new DatabaseLoadException("Cannot parse file: '" + fn + "': " + e.toString(), e);
+            } catch (XtceLoadException e) {
+                String where = e.getFileName();
+                if (e.getLocation() != null) {
+                    where += ":" + e.getLocation().getLineNumber() + ":" + e.getLocation().getColumnNumber();
+                }
+                throw new DatabaseLoadException("Error loading " + where + ": " + e.getMessage(), e);
             } catch (Exception e) {
                 throw new DatabaseLoadException(e);
             }
@@ -183,6 +203,10 @@ public class XtceLoader implements SpaceSystemLoader {
             xtceReader.setExcludedContainers(excludedContainers);
         }
         SpaceSystem spaceSystem = xtceReader.readXmlDocument();
+        if (!xtceReader.getIncludedFiles().isEmpty()) {
+            filesWithIncludes.add(xtceFileName);
+            includedFiles.addAll(xtceReader.getIncludedFiles());
+        }
 
         if (autoPacketNames) {
             markAutoPacketNames(spaceSystem);
@@ -219,8 +243,13 @@ public class XtceLoader implements SpaceSystemLoader {
     @Override
     public void writeConsistencyDate(FileWriter consistencyDateFile) throws IOException {
 
-        String configName = getConfigName();
-        consistencyDateFile.write("XTCE " + configName + "\n");
+        StringBuilder sb = new StringBuilder("XTCE ").append(getConfigName());
+        if (includedFiles != null) {
+            for (Path p : includedFiles) {
+                sb.append("\t").append(p.toFile().lastModified()).append(" ").append(p);
+            }
+        }
+        consistencyDateFile.write(sb.append("\n").toString());
     }
 
     @Override
@@ -236,6 +265,10 @@ public class XtceLoader implements SpaceSystemLoader {
     public SpaceSystemWriter getWriter() {
         if (ss2file == null) {
             throw new IllegalStateException("this method should only be called after loadList has been called");
+        }
+        if (!filesWithIncludes.isEmpty()) {
+            throw new ConfigurationException(
+                    "writable is not supported for XTCE files that use xi:include: " + filesWithIncludes);
         }
         return new XtceMdbWriter(ss2file);
     }
