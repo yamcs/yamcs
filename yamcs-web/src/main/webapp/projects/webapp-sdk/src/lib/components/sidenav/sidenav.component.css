@@ -32,6 +32,11 @@
   width: var(--y-sidenav-width);
 }
 
+/* Open over the content: show it as a layer on top */
+:host.over {
+  box-shadow: var(--y-sidenav-over-shadow);
+}
+
 :host.no-transition {
   transition: none;
 }
