@@ -34,6 +34,7 @@ export interface ParseFilterData {
   beginColumn?: number;
   endLine?: number;
   endColumn?: number;
+  filter?: string;
 }
 
 export type ParseFilterSubscription = WebSocketCall<

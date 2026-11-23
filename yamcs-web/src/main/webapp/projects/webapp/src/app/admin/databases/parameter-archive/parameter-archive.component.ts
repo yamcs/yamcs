@@ -59,14 +59,18 @@ export class ParameterArchiveComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.parseFilterSubscription().addMessageListener((data) => {
       if (data.errorMessage) {
-        this.searchFilter().addErrorMark(data.errorMessage, {
-          beginLine: data.beginLine!,
-          beginColumn: data.beginColumn!,
-          endLine: data.endLine!,
-          endColumn: data.endColumn!,
-        });
+        this.searchFilter().addErrorMark(
+          data.errorMessage,
+          {
+            beginLine: data.beginLine!,
+            beginColumn: data.beginColumn!,
+            endLine: data.endLine!,
+            endColumn: data.endColumn!,
+          },
+          data.filter,
+        );
       } else {
-        this.searchFilter().clearErrorMark();
+        this.searchFilter().clearErrorMark(data.filter);
       }
     });
 
