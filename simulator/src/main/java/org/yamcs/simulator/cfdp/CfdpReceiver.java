@@ -5,6 +5,7 @@ import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -179,7 +180,11 @@ public class CfdpReceiver {
     }
 
     private void sendDirectoryListingResponse(CfdpHeader header, DirectoryListingRequest request) {
-        File directory = new File(dataDir, request.getDirectoryName());
+        File directory = resolveInDataDir(request.getDirectoryName());
+        if (directory == null) {
+            log.warn("Ignoring Directory Listing Request outside of the data directory: {}", request);
+            return;
+        }
         File[] files = directory.listFiles();
         if (files == null) {
             return;
@@ -224,11 +229,17 @@ public class CfdpReceiver {
             log.warn("Closure requested but not implemented in simulator, defaulting to acknowledged transmission");
         }
 
+        File sourceFile = resolveInDataDir(proxyPutRequest.getSourceFileName());
+        if (sourceFile == null) {
+            log.warn("Ignoring Proxy Put Request for a file outside of the data directory: {}", proxyPutRequest);
+            return;
+        }
+
         try {
             // WARNING: Only sends the file with the proxy put request, does not respond with correct messages
             log.info("Starting upload following Proxy Put Request: " + proxyPutRequest);
             CfdpSender sender = new CfdpSender(simulator, (int) proxyPutRequest.getDestinationEntityId(),
-                    new File(dataDir, proxyPutRequest.getSourceFileName()), proxyPutRequest.getDestinationFileName(),
+                    sourceFile, proxyPutRequest.getDestinationFileName(),
                     List.of(new OriginatingTransactionId(header.getSourceId(), header.getSequenceNumber())),
                     new int[0]);
             simulator.setCfdpSender(sender);
@@ -355,7 +366,11 @@ public class CfdpReceiver {
 
     private void saveFile() {
         try {
-            File f = new File(dataDir, sanitize(metadata.getDestinationFilename()));
+            File f = resolveInDataDir(sanitize(metadata.getDestinationFilename()));
+            if (f == null) {
+                log.warn("Not saving CFDP file outside of the data directory: {}", metadata.getDestinationFilename());
+                return;
+            }
             try (FileOutputStream fw = new FileOutputStream(f)) {
                 fw.write(cfdpDataFile.getData());
                 log.info("CFDP file saved in {}", f.getAbsolutePath());
@@ -366,7 +381,21 @@ public class CfdpReceiver {
     }
 
     String sanitize(String filename) {
-        return filename.replace("/", "_");
+        return filename.replace("/", "_").replace("\\", "_");
+    }
+
+    /**
+     * Resolves a remotely provided path against the data directory, returning null if the result would lie outside of
+     * it.
+     */
+    File resolveInDataDir(String name) {
+        try {
+            Path root = dataDir.getCanonicalFile().toPath();
+            Path resolved = new File(dataDir, name).getCanonicalFile().toPath();
+            return resolved.startsWith(root) ? resolved.toFile() : null;
+        } catch (IOException e) {
+            return null;
+        }
     }
 
     private void processFileData(FileDataPacket packet) {
