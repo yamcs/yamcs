@@ -36,10 +36,13 @@ public class ParseFilterObserver implements Observer<ParseFilterRequest> {
                 throw new IllegalStateException("Unexpected resource: '" + request.getResource() + "'");
             }
 
-            responseObserver.next(ParseFilterData.getDefaultInstance());
+            responseObserver.next(ParseFilterData.newBuilder()
+                    .setFilter(request.getFilter())
+                    .build());
         } catch (BadRequestException e) {
             var detail = (FilterSyntaxException) e.getDetail();
             var responseb = ParseFilterData.newBuilder()
+                    .setFilter(request.getFilter())
                     .setErrorMessage(e.getMessage())
                     .setBeginLine(detail.getBeginLine())
                     .setBeginColumn(detail.getBeginColumn())

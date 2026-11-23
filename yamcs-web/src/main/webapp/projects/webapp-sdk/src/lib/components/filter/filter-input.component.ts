@@ -22,7 +22,7 @@ import {
 import { Decoration, DecorationSet } from '@codemirror/view';
 import { EditorView } from 'codemirror';
 import { provideCodeMirrorSetup } from './cmSetup';
-import { FilterErrorMark } from './FilterErrorMark';
+import { FilterErrorMark, toDocRange } from './FilterErrorMark';
 import { filter } from './lang-filter';
 
 @Component({
@@ -71,17 +71,15 @@ export class YaFilterInput
         effects: this.removeUnderlineEffect.of(null),
       });
 
-      if (errorMark) {
-        const { doc } = this.editorView!.state;
-        const { beginLine, beginColumn, endLine, endColumn } = errorMark;
-
-        const beginOffset = doc.line(beginLine).from + (beginColumn - 1);
-        const endOffset = doc.line(endLine).from + endColumn;
-        this.editorView!.dispatch({
-          effects: this.addUnderlineEffect.of(
-            this.underlineDecoration.range(beginOffset, endOffset),
-          ),
-        });
+      if (errorMark && this.editorView) {
+        const range = toDocRange(this.editorView.state.doc, errorMark);
+        if (range) {
+          this.editorView.dispatch({
+            effects: this.addUnderlineEffect.of(
+              this.underlineDecoration.range(range.from, range.to),
+            ),
+          });
+        }
       }
     });
   }

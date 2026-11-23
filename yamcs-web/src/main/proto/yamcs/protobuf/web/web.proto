@@ -190,6 +190,9 @@ message ParseFilterData {
   optional int32 beginColumn = 3;
   optional int32 endLine = 4;
   optional int32 endColumn = 5;
+
+  // The filter that was parsed (as provided in the request)
+  optional string filter = 6;
 }
 
 message SubscribeNotificationsRequest {
