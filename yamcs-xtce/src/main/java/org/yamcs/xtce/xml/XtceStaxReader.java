@@ -373,15 +373,37 @@ public class XtceStaxReader extends AbstractStaxReader {
         while (true) {
             xmlEvent = xmlEventReader.nextEvent();
             if (isStartElementWithName(ELEM_AUTHOR_SET)) {
-                skipXtceSection(ELEM_AUTHOR_SET);
+                // PIXXEL: authors and notes carry the mission database changelog
+                readHeaderTextSet(ELEM_AUTHOR_SET, ELEM_AUTHOR, h.getAuthorList());
             } else if (isStartElementWithName(ELEM_NOTE_SET)) {
-                skipXtceSection(ELEM_NOTE_SET);
+                readHeaderTextSet(ELEM_NOTE_SET, ELEM_NOTE, h.getNoteList());
             } else if (isStartElementWithName(ELEM_HISTORY_SET)) {
                 readHistorySet(spaceSystem);
             } else if (isEndElementWithName(ELEM_HEADER)) {
                 return;
             } else {
                 logUnknown();
+            }
+        }
+    }
+
+    /**
+     * PIXXEL: reads an AuthorSet or a NoteSet. Both are lists of plain-text elements; every non-blank entry is kept as
+     * written, without interpreting it.
+     */
+    private void readHeaderTextSet(String setName, String entryName, List<String> target) throws XMLStreamException {
+        log.trace(setName);
+        checkStartElementPreconditions();
+
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName(entryName)) {
+                String text = readStringBetweenTags(entryName);
+                if (!text.isBlank()) {
+                    target.add(text.strip());
+                }
+            } else if (isEndElementWithName(setName)) {
+                return;
             }
         }
     }

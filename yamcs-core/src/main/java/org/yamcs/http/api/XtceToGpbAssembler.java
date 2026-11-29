@@ -1597,6 +1597,9 @@ public class XtceToGpbAssembler {
                 if (h.getVersion() != null) {
                     b.setVersion(h.getVersion());
                 }
+                // PIXXEL: authors and notes of the header, for the changelog on the MDB overview
+                b.addAllAuthors(h.getAuthorList());
+                b.addAllNotes(h.getNoteList());
 
                 History[] sortedHistory = h.getHistoryList().toArray(new History[] {});
                 Arrays.sort(sortedHistory);

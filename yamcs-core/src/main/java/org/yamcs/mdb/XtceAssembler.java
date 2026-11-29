@@ -345,6 +345,25 @@ public class XtceAssembler {
         if (header.getDate() != null) {
             doc.writeAttribute("date", header.getDate());
         }
+        // PIXXEL: the schema orders the header as AuthorSet, NoteSet, HistorySet
+        if (!header.getAuthorList().isEmpty()) {
+            doc.writeStartElement("AuthorSet");
+            for (String author : header.getAuthorList()) {
+                doc.writeStartElement("Author");
+                doc.writeCharacters(author);
+                doc.writeEndElement();
+            }
+            doc.writeEndElement();
+        }
+        if (!header.getNoteList().isEmpty()) {
+            doc.writeStartElement("NoteSet");
+            for (String note : header.getNoteList()) {
+                doc.writeStartElement("Note");
+                doc.writeCharacters(note);
+                doc.writeEndElement();
+            }
+            doc.writeEndElement();
+        }
         if (!header.getHistoryList().isEmpty()) {
             doc.writeStartElement("HistorySet");
             for (History history : header.getHistoryList()) {

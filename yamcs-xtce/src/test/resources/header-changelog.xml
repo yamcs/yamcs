@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem name="Mission" xmlns="http://www.omg.org/spec/XTCE/20180204">
+  <Header validationStatus="Released" version="v2" date="2026-11-28">
+    <AuthorSet>
+      <Author>asha</Author>
+      <Author> ravi </Author>
+      <Author>   </Author>
+    </AuthorSet>
+    <NoteSet>
+      <Note>MDB-Change/1 {&quot;release&quot;:&quot;v2&quot;,&quot;change&quot;:&quot;modified&quot;,&quot;kind&quot;:&quot;parameter&quot;,&quot;name&quot;:&quot;BUS_V&quot;,&quot;by&quot;:&quot;ravi&quot;,&quot;fields&quot;:[{&quot;path&quot;:&quot;description&quot;,&quot;old&quot;:null,&quot;new&quot;:&quot;Main bus; a &lt;b&gt; &amp; c&quot;}]}</Note>
+      <Note>Thermal limits reviewed against ICD issue 4</Note>
+    </NoteSet>
+    <HistorySet>
+      <History>1; 2026-10-09; Initial release: 1 parameters; asha</History>
+      <History>2; 2026-11-28; Since v1: parameters +1 ~1; ravi</History>
+    </HistorySet>
+  </Header>
+  <SpaceSystem name="EPS">
+    <Header validationStatus="Draft">
+      <NoteSet>
+        <Note>Only about EPS</Note>
+      </NoteSet>
+    </Header>
+  </SpaceSystem>
+</SpaceSystem>
