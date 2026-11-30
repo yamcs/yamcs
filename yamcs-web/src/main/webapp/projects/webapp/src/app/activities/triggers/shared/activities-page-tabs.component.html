@@ -23,9 +23,6 @@
     [class.active]="rlc.isActive"
     [queryParams]="{ c: yamcs.context }">
     Firings
-    @if (pendingConfirmations()) {
-      <span class="pending">{{ pendingConfirmations() }} pending</span>
-    }
   </a>
 
   <ng-container actions><ng-content /></ng-container>

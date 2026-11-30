@@ -39,6 +39,7 @@
           <span class="subtitle">
             Started by trigger
             <a
+              class="ya-link"
               routerLink="/activities/trigger-firings"
               [queryParams]="{ c: yamcs.context, trigger: activity.origin!.ref }">
               {{ activity.origin!.name || activity.origin!.ref }}

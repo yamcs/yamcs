@@ -23,6 +23,7 @@
             Started by trigger
             @if (origin.ref) {
               <a
+                class="ya-link"
                 routerLink="/activities/trigger-firings"
                 [queryParams]="{ c: yamcs.context, trigger: origin.ref }">
                 {{ origin.name || origin.ref }}

@@ -44,7 +44,6 @@ import org.yamcs.protobuf.activities.ActivityOrigin;
 import org.yamcs.protobuf.activities.TriggerFiringOutcome;
 import org.yamcs.protobuf.activities.TriggerInfo;
 import org.yamcs.protobuf.activities.TriggerPolicy.Concurrency;
-import org.yamcs.security.SystemPrivilege;
 import org.yamcs.security.User;
 import org.yamcs.utils.StringConverter;
 import org.yamcs.utils.TimeEncoding;
@@ -448,18 +447,9 @@ public class TriggerService extends AbstractYamcsService implements ActivityList
             return securityStore.getSystemUser();
         }
         var username = definition.getRunAs();
-        if (username.equals(securityStore.getGuestUser().getName())) {
-            return securityStore.getGuestUser(); // Security disabled
-        }
-        var user = securityStore.getDirectory().getUser(username);
+        var user = securityStore.resolveUser(username);
         if (user == null) {
-            throw new IllegalStateException("Unknown user '" + username + "'");
-        }
-        if (!user.isActive()) {
-            throw new IllegalStateException("User '" + username + "' is not active");
-        }
-        if (!user.hasSystemPrivilege(SystemPrivilege.ControlActivities)) {
-            throw new IllegalStateException("User '" + username + "' may not start activities");
+            throw new IllegalStateException("User '" + username + "' not found or inactive");
         }
         return user;
     }

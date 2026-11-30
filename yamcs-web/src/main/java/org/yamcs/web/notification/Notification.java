@@ -48,6 +48,11 @@ public class Notification implements Comparable<Notification> {
         return new Notification(instance, tag, NotificationType.INFO, title, audience);
     }
 
+    public static Notification createWarning(String instance, String tag, String title,
+            Predicate<User> audience) {
+        return new Notification(instance, tag, NotificationType.WARNING, title, audience);
+    }
+
     public static Notification createError(String instance, String tag, String title,
             Predicate<User> audience) {
         return new Notification(instance, tag, NotificationType.ERROR, title, audience);

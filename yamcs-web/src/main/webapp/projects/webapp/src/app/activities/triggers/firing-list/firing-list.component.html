@@ -2,7 +2,7 @@
   <ya-instance-toolbar label="Trigger firings" />
 
   <ya-panel>
-    <app-activities-page-tabs [pendingConfirmations]="pending().length" />
+    <app-activities-page-tabs />
 
     @if (pending().length) {
       <h3 class="pending-title">Pending confirmation</h3>
@@ -16,8 +16,8 @@
           <th mat-header-cell *matHeaderCellDef>Trigger</th>
           <td mat-cell *matCellDef="let firing">
             <a
-              [routerLink]="['/activities/triggers', firing.triggerId]"
-              [queryParams]="{ c: yamcs.context }">
+              routerLink="/activities/trigger-firings"
+              [queryParams]="{ c: yamcs.context, trigger: firing.triggerName }">
               {{ firing.triggerName }}
             </a>
           </td>
@@ -67,8 +67,8 @@
         <th mat-header-cell *matHeaderCellDef>Trigger</th>
         <td mat-cell *matCellDef="let firing">
           <a
-            [routerLink]="['/activities/triggers', firing.triggerId]"
-            [queryParams]="{ c: yamcs.context }">
+            routerLink="/activities/trigger-firings"
+            [queryParams]="{ c: yamcs.context, trigger: firing.triggerName }">
             {{ firing.triggerName }}
           </a>
         </td>

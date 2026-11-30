@@ -1,4 +1,4 @@
-import { Component, inject, input } from '@angular/core';
+import { Component, inject } from '@angular/core';
 import { WebappSdkModule, YamcsService } from '@yamcs/webapp-sdk';
 
 /**
@@ -13,6 +13,4 @@ import { WebappSdkModule, YamcsService } from '@yamcs/webapp-sdk';
 })
 export class ActivitiesPageTabsComponent {
   readonly yamcs = inject(YamcsService);
-
-  pendingConfirmations = input<number>(0);
 }

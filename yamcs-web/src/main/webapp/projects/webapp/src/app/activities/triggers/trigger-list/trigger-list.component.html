@@ -12,7 +12,7 @@
   </ya-instance-toolbar>
 
   <ya-panel>
-    <app-activities-page-tabs [pendingConfirmations]="status()?.pendingConfirmations ?? 0" />
+    <app-activities-page-tabs />
 
     @if (status()?.enabled === false) {
       <ya-warning-message>
