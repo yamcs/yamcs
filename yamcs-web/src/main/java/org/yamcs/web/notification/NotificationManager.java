@@ -11,9 +11,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 
 import org.yamcs.YamcsServerInstance;
+import org.yamcs.activities.triggers.TriggerFiring;
+import org.yamcs.activities.triggers.TriggerService;
 import org.yamcs.management.ManagementListener;
 import org.yamcs.management.ManagementService;
 import org.yamcs.protobuf.ExecutionStatus;
@@ -48,7 +51,14 @@ public class NotificationManager {
     private static final Predicate<User> TIMELINE_AUDIENCE = user -> user
             .hasSystemPrivilege(SystemPrivilege.ReadTimeline);
 
+    private static final String TRIGGER_FIRINGS_URL = "/activities/trigger-firings";
+
+    private static final Predicate<User> TRIGGER_AUDIENCE = user -> user
+            .hasSystemPrivilege(SystemPrivilege.ReadActivityTriggers)
+            || user.hasSystemPrivilege(SystemPrivilege.ControlActivityTriggers);
+
     private ConcurrentMap<String, ItemListener> itemListenersByInstance = new ConcurrentHashMap<>();
+    private ConcurrentMap<String, Consumer<TriggerFiring>> firingListenersByInstance = new ConcurrentHashMap<>();
 
     // For now: not persisting this kind of information
     private Cache<String, Notification> tag2notification = CacheBuilder.newBuilder()
@@ -64,12 +74,17 @@ public class NotificationManager {
                 switch (ysi.state()) {
                 case STARTING:
                     setupItemListener(ysi);
+                    setupFiringListener(ysi);
                     break;
                 case STOPPING:
                 case FAILED:
                     var itemListener = itemListenersByInstance.remove(ysi.getName());
                     if (itemListener != null) {
                         removeItemListener(itemListener, ysi);
+                    }
+                    var firingListener = firingListenersByInstance.remove(ysi.getName());
+                    if (firingListener != null) {
+                        ysi.getServices(TriggerService.class).forEach(s -> s.removeFiringListener(firingListener));
                     }
                     break;
                 default: // NOP
@@ -160,16 +175,92 @@ public class NotificationManager {
         }
 
         if (notification != null) {
-            var priorNotification = tag2notification.getIfPresent(notification.getTag());
-            if (priorNotification != null) {
-                priorNotification.updateState(notification);
-                notification = priorNotification;
-            } else {
-                tag2notification.put(notification.getTag(), notification);
-            }
-            var finalNotification = notification;
-            listeners.forEach(l -> l.onNotification(finalNotification));
+            publish(notification);
         }
+    }
+
+    private void setupFiringListener(YamcsServerInstance instanceObj) {
+        var triggerServices = instanceObj.getServices(TriggerService.class);
+        if (triggerServices.isEmpty()) {
+            return;
+        }
+
+        var triggerService = triggerServices.get(0);
+        Consumer<TriggerFiring> listener = firing -> onTriggerFiring(instanceObj, triggerService, firing);
+        triggerService.addFiringListener(listener);
+        firingListenersByInstance.put(instanceObj.getName(), listener);
+    }
+
+    private void onTriggerFiring(YamcsServerInstance instanceObj, TriggerService triggerService,
+            TriggerFiring firing) {
+        var tag = firing.getId().toString();
+        var instance = instanceObj.getName();
+        var title = firing.getTriggerName();
+        var decidedBy = firing.getDecidedBy();
+
+        Notification notification;
+        switch (firing.getOutcome()) {
+        case PENDING_CONFIRMATION:
+            notification = Notification.createWarning(instance, tag, title, TRIGGER_AUDIENCE);
+            var description = "Waiting for confirmation";
+            var trigger = triggerService.getTrigger(firing.getTriggerId().toString());
+            if (trigger != null && trigger.getActivity().hasDescription()) {
+                description += ": " + trigger.getActivity().getDescription();
+            }
+            notification.setDescription(description);
+            break;
+        case STARTED:
+            if (decidedBy == null) {
+                return; // Only notify about the outcome of a confirmation
+            }
+            notification = createSuccess(instance, tag, title, TRIGGER_AUDIENCE);
+            notification.setDescription("Confirmed by " + decidedBy);
+            break;
+        case REJECTED:
+            notification = createInfo(instance, tag, title, TRIGGER_AUDIENCE);
+            notification.setDescription("Rejected by " + decidedBy);
+            break;
+        case EXPIRED:
+            notification = Notification.createWarning(instance, tag, title, TRIGGER_AUDIENCE);
+            notification.setDescription(firing.getMessage() != null ? firing.getMessage() : "Expired");
+            break;
+        case FAILED_TO_START:
+            notification = createError(instance, tag, title, TRIGGER_AUDIENCE);
+            notification.setDescription("Failed to start activity: " + firing.getMessage());
+            break;
+        default:
+            return;
+        }
+
+        notification.setUrl(getTriggerFiringsLink(instanceObj));
+        publish(notification);
+    }
+
+    private void publish(Notification notification) {
+        var priorNotification = tag2notification.getIfPresent(notification.getTag());
+        if (priorNotification != null) {
+            priorNotification.updateState(notification);
+            notification = priorNotification;
+        } else {
+            tag2notification.put(notification.getTag(), notification);
+        }
+        var finalNotification = notification;
+        listeners.forEach(l -> l.onNotification(finalNotification));
+    }
+
+    private String getTriggerFiringsLink(YamcsServerInstance instanceObj) {
+        var qsEncoder = new QueryStringEncoder(TRIGGER_FIRINGS_URL);
+        qsEncoder.addParam("c", getContext(instanceObj));
+        return qsEncoder.toString();
+    }
+
+    private static String getContext(YamcsServerInstance instanceObj) {
+        var c = instanceObj.getName();
+        var firstProcessor = instanceObj.getFirstProcessor();
+        if (firstProcessor != null) {
+            c += "__" + firstProcessor.getName();
+        }
+        return c;
     }
 
     private String getActivityItemTitle(TimelineActivity activity) {
@@ -182,13 +273,7 @@ public class NotificationManager {
 
     private String getActivityLink(YamcsServerInstance instanceObj, TimelineActivity activity) {
         var qsEncoder = new QueryStringEncoder(TIMELINE_URL);
-
-        var c = instanceObj.getName();
-        var firstProcessor = instanceObj.getFirstProcessor();
-        if (firstProcessor != null) {
-            c += "__" + firstProcessor.getName();
-        }
-        qsEncoder.addParam(TIMELINE_URL_C, c);
+        qsEncoder.addParam(TIMELINE_URL_C, getContext(instanceObj));
 
         var start = activity.getStart();
         qsEncoder.addParam(TIMELINE_URL_DATE, TimeEncoding.toString(start));

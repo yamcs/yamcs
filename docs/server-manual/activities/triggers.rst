@@ -142,7 +142,7 @@ Safety
 
 * Each trigger can be enabled or disabled individually.
 * All triggers can be stopped at once with ``POST /api/activities/{instance}/triggers:disableAll``. This setting is remembered across restarts.
-* Each trigger runs its activity on behalf of a user: the ``runAs`` user if set, otherwise the built-in ``System`` user. If the user no longer exists, is inactive or lacks the ``ControlActivities`` privilege, the firing fails.
+* Each trigger runs its activity on behalf of a user: the ``runAs`` user if set, otherwise the built-in ``System`` user. If the user no longer exists or is inactive, the firing fails.
 * Each firing is recorded, including those that were suppressed. Started, pending, failed and expired firings also generate an event with source ``ActivityTrigger``.
 
 

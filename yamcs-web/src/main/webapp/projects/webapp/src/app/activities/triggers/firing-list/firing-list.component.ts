@@ -51,23 +51,40 @@ export class FiringListComponent implements OnDestroy {
   pendingColumns = ['time', 'trigger', 'context', 'actions'];
 
   private firingSubscription?: TriggerFiringSubscription;
+  private loaded = false;
+  private applyingURL = false;
 
   constructor() {
     inject(Title).setTitle('Trigger firings');
 
-    const queryParams = this.route.snapshot.queryParamMap;
-    const outcome = queryParams.getAll('outcome');
-    this.filterForm.setValue({
-      outcome,
-      trigger: queryParams.get('trigger') ?? '',
+    // Also follow navigation to this same page, e.g. a link that filters on a trigger
+    this.route.queryParamMap.subscribe((queryParams) => {
+      const outcome = queryParams.getAll('outcome');
+      const trigger = queryParams.get('trigger') ?? '';
+      const current = this.filterForm.getRawValue();
+      if (
+        trigger !== current.trigger ||
+        outcome.join() !== current.outcome.join() ||
+        !this.loaded
+      ) {
+        this.applyingURL = true;
+        try {
+          this.filterForm.setValue({ outcome, trigger });
+        } finally {
+          this.applyingURL = false;
+        }
+        this.loaded = true;
+        this.loadFirings();
+      }
     });
     this.filterForm.valueChanges.subscribe(() => {
-      this.updateURL();
-      this.loadFirings();
+      if (!this.applyingURL) {
+        this.updateURL();
+        this.loadFirings();
+      }
     });
 
     this.loadPending();
-    this.loadFirings();
 
     this.firingSubscription =
       this.yamcs.yamcsClient.createTriggerFiringSubscription(

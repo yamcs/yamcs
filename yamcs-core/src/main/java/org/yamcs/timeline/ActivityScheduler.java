@@ -406,18 +406,8 @@ public class ActivityScheduler extends AbstractYamcsService implements ItemListe
             return;
         }
 
-        User user;
-        if (owner.equals(securityStore.getSystemUser().getName())) {
-            user = securityStore.getSystemUser();
-        } else if (owner.equals(securityStore.getGuestUser().getName())) {
-            user = securityStore.getGuestUser();
-        } else {
-            user = securityStore.getUserFromCache(owner);
-        }
+        var user = securityStore.resolveUser(owner);
         if (user == null) {
-            user = securityStore.getDirectory().getUser(owner);
-        }
-        if (user == null || !user.isActive()) {
             log.warn("Not starting activity {}: owner '{}' not found or inactive", item.displayName(), owner);
             item.setStatus(ExecutionStatus.FAILED);
             item.setFailureReason("Owner '" + owner + "' not found or inactive");
