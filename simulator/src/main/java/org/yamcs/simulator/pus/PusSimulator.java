@@ -211,15 +211,19 @@ public class PusSimulator extends AbstractSimulator {
             }
         } else {
             if (tc.getAPID() == CfdpCcsdsPacket.APID) {
-                byte b0 = tc.getUserDataBuffer().get();
-                if ((b0 & 0x08) == 0) { // towards receiver
-                    cfdpReceiver.processCfdp(tc.getUserDataBuffer());
-                } else {// towards sender
-                    if (cfdpSender != null) {
-                        cfdpSender.processCfdp(tc.getUserDataBuffer());
-                    } else {
-                        log.warn("Received CFDP packet for sender but have no sender");
+                try {
+                    byte b0 = tc.getUserDataBuffer().get();
+                    if ((b0 & 0x08) == 0) { // towards receiver
+                        cfdpReceiver.processCfdp(tc.getUserDataBuffer());
+                    } else {// towards sender
+                        if (cfdpSender != null) {
+                            cfdpSender.processCfdp(tc.getUserDataBuffer());
+                        } else {
+                            log.warn("Received CFDP packet for sender but have no sender");
+                        }
                     }
+                } catch (Exception e) {
+                    log.error("Error processing CFDP packet", e);
                 }
             }
         }
