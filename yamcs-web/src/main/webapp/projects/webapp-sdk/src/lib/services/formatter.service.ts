@@ -76,20 +76,21 @@ export class Formatter {
     if (value.type === 'AGGREGATE') {
       let preview = '{';
       if (value.aggregateValue) {
-        const n = Math.min(value.aggregateValue.name.length, PREVIEW_LENGTH);
+        // Protobuf JSON omits empty repeated fields, so an empty
+        // aggregate arrives as {}.
+        const names = value.aggregateValue.name ?? [];
+        const values = value.aggregateValue.value ?? [];
+        const n = Math.min(names.length, PREVIEW_LENGTH);
         for (let i = 0; i < n; i++) {
           if (i !== 0) {
             preview += ', ';
           }
           preview +=
-            value.aggregateValue.name[i] +
+            names[i] +
             ': ' +
-            this.formatValueWithoutPreview(
-              value.aggregateValue.value[i],
-              options,
-            );
+            this.formatValueWithoutPreview(values[i], options);
         }
-        if (n < value.aggregateValue.value.length) {
+        if (n < values.length) {
           preview += `, …`;
         }
       }

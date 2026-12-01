@@ -99,10 +99,11 @@ export class YaValue implements OnChanges {
     parent: ValueNode,
   ) {
     const directChildren: ValueNode[] = [];
-    for (let i = 0; i < aggregateValue.name.length; i++) {
+    const names = aggregateValue.name ?? []; // Empty aggregates arrive as {}
+    for (let i = 0; i < names.length; i++) {
       const value = aggregateValue.value[i];
       const child = this.processValue(value, false, appendTo, parent);
-      child.key = aggregateValue.name[i];
+      child.key = names[i];
       directChildren.push(child);
     }
 
