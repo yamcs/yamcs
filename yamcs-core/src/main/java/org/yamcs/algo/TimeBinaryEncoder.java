@@ -12,9 +12,10 @@ import org.yamcs.mdb.TcProcessingContext;
 import org.yamcs.parameter.TimestampValue;
 import org.yamcs.parameter.Value;
 import org.yamcs.tctm.AbstractPacketPreprocessor.TimeDecoderType;
-import org.yamcs.tctm.AbstractPacketPreprocessor.TimeEpochs;
 import org.yamcs.tctm.ccsds.time.CucTimeEncoder;
 import org.yamcs.time.TimeCorrelationService;
+import org.yamcs.time.TimeEpochConverter;
+import org.yamcs.time.TimeEpochConverter.Epoch;
 import org.yamcs.utils.BitBuffer;
 import org.yamcs.xtce.CustomAlgorithm;
 import org.yamcs.xtce.DataEncoding;
@@ -24,11 +25,17 @@ import org.yamcs.xtce.DataEncoding;
  * <p>
  * Unlike the pure XTCE based encoder, this one can use a time correlation service to convert a Yamcs time to an
  * on-board time.
+ * <p>
+ * If the {@code tcoService} option is not set, the binary time is relative to the epoch given by the {@code epoch}
+ * option: GPS (default), TAI, J2000, UNIX or CUSTOM (together with {@code epochUTC} and
+ * {@code timeIncludesLeapSeconds}). If the {@code tcoService} option is set, the epoch is not used.
  */
 public class TimeBinaryEncoder extends AbstractDataEncoder {
 
     final CucTimeEncoder timeEncoder;
-    final protected TimeEpochs timeEpoch;
+    final protected Epoch timeEpoch;
+    // null if the tcoService is used
+    final TimeEpochConverter epochConverter;
     final TimeCorrelationService tcoService;
     final AlgorithmExecutionContext ctx;
 
@@ -49,7 +56,7 @@ public class TimeBinaryEncoder extends AbstractDataEncoder {
             throw new UnsupportedOperationException("unknown time encoder type " + type);
         }
         };
-        timeEpoch = yc.getEnum("epoch", TimeEpochs.class, TimeEpochs.GPS);
+        timeEpoch = yc.getEnum("epoch", Epoch.class, Epoch.GPS);
         if (yc.containsKey("tcoService")) {
             String tcoServiceName = yc.getString("tcoService");
             String yamcsInstance = ctx.getProcessorData().getYamcsInstance();
@@ -59,8 +66,14 @@ public class TimeBinaryEncoder extends AbstractDataEncoder {
                 throw new ConfigurationException(
                         "Cannot find a time correlation service with name " + tcoServiceName);
             }
+            epochConverter = null;
         } else {
+            if (timeEpoch == Epoch.NONE) {
+                throw new ConfigurationException("'epoch: NONE' requires a time correlation service, "
+                        + "set with the 'tcoService' option");
+            }
             tcoService = null;
+            epochConverter = TimeEpochConverter.fromConfig(yc);
         }
     }
 
@@ -74,7 +87,12 @@ public class TimeBinaryEncoder extends AbstractDataEncoder {
                 if(buffer.getPosition() %8 !=0) {
                     throw new CommandEncodingException(ctx, "Can only encode times at byte boundaries");
                 }
-                int length = timeEncoder.encode(t, buffer.array(), buffer.offset() + buffer.getPosition() / 8);
+                long epochTime = epochConverter.fromInstant(t);
+                if (epochTime < 0) {
+                    throw new CommandEncodingException(ctx,
+                            "Cannot encode time " + tv + " because it is before the " + timeEpoch + " epoch");
+                }
+                int length = timeEncoder.encode(epochTime, buffer.array(), buffer.offset() + buffer.getPosition() / 8);
                 buffer.setPosition(buffer.getPosition() + 8 * length);
             } else {
                 long obt = tcoService.getObt(t);

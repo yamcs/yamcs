@@ -81,6 +81,7 @@ dataLinks:
         timeEncoding:
             implicitPfield: false
             pfield: 0x2f
+            epoch: UNIX
         pus22:
             subScheduleId:
                 bytes: 1
