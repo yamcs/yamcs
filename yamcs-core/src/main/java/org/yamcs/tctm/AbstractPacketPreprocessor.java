@@ -20,6 +20,8 @@ import org.yamcs.time.FixedSizeTimeDecoder;
 import org.yamcs.time.Float64TimeDecoder;
 import org.yamcs.time.TimeCorrelationService;
 import org.yamcs.time.TimeDecoder;
+import org.yamcs.time.TimeEpochConverter;
+import org.yamcs.time.TimeEpochConverter.Epoch;
 import org.yamcs.time.TimeService;
 import org.yamcs.utils.ByteArrayUtils;
 import org.yamcs.utils.TimeEncoding;
@@ -47,28 +49,9 @@ import org.yamcs.utils.TimeEncoding;
  * The {@code checkSequence} option (default is true) can configure the implementing classes to raise an event if the
  * sequence count is not continuous (this indicates packet loss).
  * <p>
- * The {@code timeEncoding} is used to convert the extracted time to Yamcs time.
- * 
- * {@code epoch} can be one of TAI, J2000, UNIX, GPS, CUSTOM.
+ * The {@code timeEncoding} is used to convert the extracted time to Yamcs time. The options {@code epoch},
+ * {@code epochUTC} and {@code timeIncludesLeapSeconds} are described in {@link TimeEpochConverter}.
  * <p>
- * If CUSTOM is specified, the {@code epochUTC} has to be used to specify the UTC time which is used as an epoch (UTC is
- * used here loosely because strictly speaking UTC has been only introduced in 1972 so it does not make sense for the
- * times before).
- * <p>
- * The time read from the packet is interpreted as delta from {@code epochUTC}.
- * <p>
- * If {@code timeIncludesLeapSeconds} is {@code true} (default), the delta time is considered as having the leap seconds
- * included (practically it is the real time that passed).
- * <p>
- * TAI, J2000 and GPS have the leap seconds included, UNIX does not.
- * <p>
- * The example above is equivalent with:
- * 
- * <pre>
- * timeEncoding:
- *    epoch: UNIX
- * </pre>
- * 
  * If this option is not configured, the default will be different for each pre-processor.
  * <p>
  * The CDS time decoder ({@code type: CDS}) counts UTC days, so it does not use {@code epoch}, {@code epochUTC} and
@@ -80,8 +63,25 @@ import org.yamcs.utils.TimeEncoding;
  */
 public abstract class AbstractPacketPreprocessor implements PacketPreprocessor {
 
+    /**
+     * Kept for compatibility with existing preprocessors, which use it to set {@link #timeEpoch}.
+     *
+     * @deprecated use {@link Epoch} for anything other than setting {@link #timeEpoch}
+     */
+    @Deprecated
     public static enum TimeEpochs {
-        TAI, J2000, UNIX, GPS, CUSTOM, NONE
+        TAI(Epoch.TAI),
+        J2000(Epoch.J2000),
+        UNIX(Epoch.UNIX),
+        GPS(Epoch.GPS),
+        CUSTOM(Epoch.CUSTOM),
+        NONE(Epoch.NONE);
+
+        private final Epoch epoch;
+
+        TimeEpochs(Epoch epoch) {
+            this.epoch = epoch;
+        }
     };
 
     public static enum TimeDecoderType {
@@ -165,15 +165,10 @@ public abstract class AbstractPacketPreprocessor implements PacketPreprocessor {
             if (timeDecoder instanceof CdsTimeDecoder) {
                 configureCdsEpoch(c, config.containsKey(CONFIG_KEY_TCO_SERVICE));
             } else {
-                timeEpoch = c.getEnum("epoch", TimeEpochs.class, TimeEpochs.GPS);
-            }
-            if (timeEpoch == TimeEpochs.CUSTOM) {
-                customEpochIncludeLeapSecond = c.getBoolean("timeIncludesLeapSeconds", true);
-                String epochs = c.getString("epochUTC");
-                customEpoch = TimeEncoding.parse(epochs);
-                if (!customEpochIncludeLeapSecond) {
-                    customEpoch = TimeEncoding.toUnixMillisec(customEpoch);
-                }
+                TimeEpochConverter converter = TimeEpochConverter.fromConfig(c);
+                timeEpoch = TimeEpochs.valueOf(converter.epoch().name());
+                customEpoch = converter.customEpoch();
+                customEpochIncludeLeapSecond = converter.customEpochIncludeLeapSecond();
             }
             log.debug("Using time decoder {}", timeDecoder);
         }
@@ -393,24 +388,7 @@ public abstract class AbstractPacketPreprocessor implements PacketPreprocessor {
     }
 
     protected long shiftFromEpoch(long t) {
-        switch (timeEpoch) {
-        case GPS:
-            return TimeEncoding.fromGpsMillisec(t);
-        case J2000:
-            return TimeEncoding.fromJ2000Millisec(t);
-        case TAI:
-            return TimeEncoding.fromTaiMillisec(t);
-        case UNIX:
-            return TimeEncoding.fromUnixMillisec(t);
-        case CUSTOM:
-            if (customEpochIncludeLeapSecond) {
-                return customEpoch + t;
-            } else {
-                return TimeEncoding.fromUnixMillisec(customEpoch + t);
-            }
-        default:
-            throw new IllegalStateException("Unknown epoch " + timeEpoch);
-        }
+        return new TimeEpochConverter(timeEpoch.epoch, customEpoch, customEpochIncludeLeapSecond).toInstant(t);
     }
 
     public static ByteOrder getByteOrder(YConfiguration config) {

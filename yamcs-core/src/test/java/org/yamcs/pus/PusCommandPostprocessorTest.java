@@ -2,6 +2,7 @@ package org.yamcs.pus;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.util.Arrays;
@@ -9,6 +10,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.yamcs.ConfigurationException;
 import org.yamcs.YConfiguration;
 import org.yamcs.YamcsServer;
 import org.yamcs.cmdhistory.CommandHistoryPublisher;
@@ -16,13 +18,14 @@ import org.yamcs.commanding.PreparedCommand;
 import org.yamcs.protobuf.Commanding.CommandHistoryAttribute;
 import org.yamcs.protobuf.Commanding.CommandId;
 import org.yamcs.utils.ByteArrayUtils;
+import org.yamcs.utils.TimeEncoding;
 import org.yamcs.utils.ValueHelper;
 
 public class PusCommandPostprocessorTest {
 
     @BeforeAll
     static void initTimeEncoding() {
-        org.yamcs.utils.TimeEncoding.setUp();
+        TimeEncoding.setUp();
     }
 
     private static PusCommandPostprocessor newPostprocessor(YConfiguration config) {
@@ -39,7 +42,7 @@ public class PusCommandPostprocessorTest {
     private static YConfiguration schedulingConfig() {
         return YConfiguration.wrap(Map.of(
                 "errorDetection", Map.of("type", "CRC-16-CCIIT"),
-                "timeEncoding", Map.of("implicitPfield", false, "pfield", 0x2f),
+                "timeEncoding", Map.of("implicitPfield", false, "pfield", 0x2f, "epoch", "UNIX"),
                 "pus11", Map.of(
                         "subScheduleId", Map.of("bytes", 1, "default", 1),
                         "groupId", Map.of("bytes", 1, "default", 4))));
@@ -162,7 +165,7 @@ public class PusCommandPostprocessorTest {
     public void testNoPus11BlockNoExtraFields() {
         var cfg = YConfiguration.wrap(Map.of(
                 "errorDetection", Map.of("type", "CRC-16-CCIIT"),
-                "timeEncoding", Map.of("implicitPfield", false, "pfield", 0x2f)));
+                "timeEncoding", Map.of("implicitPfield", false, "pfield", 0x2f, "epoch", "UNIX")));
         var pp = newPostprocessor(cfg);
         byte[] inner = pp.process(pc(innerCommand()));
 
@@ -172,6 +175,51 @@ public class PusCommandPostprocessorTest {
         // 6 primary + 5 secondary hdr + 1 N + time + inner + 2 crc  (no sub-schedule, no group byte)
         assertEquals(12 + tlen + inner.length + 2, wrapped.length);
         assertEquals(1, wrapped[11] & 0xff); // N right after the 2 byte source id
+    }
+
+    private static YConfiguration timeEncodingConfig(Map<String, Object> timeEncoding) {
+        return YConfiguration.wrap(Map.of(
+                "errorDetection", Map.of("type", "CRC-16-CCIIT"),
+                "timeEncoding", timeEncoding));
+    }
+
+    /** returns the coarse time (seconds) of the TC(11,4) generated with the given timeEncoding */
+    private static long encodedReleaseTime(Map<String, Object> timeEncoding, String releaseTime) {
+        var pp = newPostprocessor(timeEncodingConfig(timeEncoding));
+        byte[] wrapped = pp.process(pc(innerCommand(),
+                attr("pus11ScheduleAt", ValueHelper.newTimestampValue(TimeEncoding.parse(releaseTime)))));
+        // 6 primary + 5 secondary hdr + 1 N
+        return ByteArrayUtils.decodeInt(wrapped, 12) & 0xFFFFFFFFL;
+    }
+
+    @Test
+    public void testReleaseTimeEpoch() {
+        String t = "2020-01-01T00:00:00Z";
+        // 37 leap seconds between TAI and UTC, 18 between GPS and UTC
+        assertEquals(1577836800L, encodedReleaseTime(Map.of("epoch", "UNIX"), t));
+        assertEquals(1577836800L - 315964800L + 18, encodedReleaseTime(Map.of("epoch", "GPS"), t));
+        assertEquals(1577836800L + 378691200L + 37, encodedReleaseTime(Map.of("epoch", "TAI"), t));
+        assertEquals(86400, encodedReleaseTime(Map.of("epoch", "CUSTOM", "epochUTC", "2019-12-31T00:00:00Z"), t));
+    }
+
+    @Test
+    public void testReleaseTimeDefaultEpochIsGps() {
+        String t = "2020-01-01T00:00:00Z";
+        assertEquals(encodedReleaseTime(Map.of("epoch", "GPS"), t), encodedReleaseTime(Map.of(), t));
+    }
+
+    @Test
+    public void testReleaseTimeBeforeEpoch() {
+        var pp = newPostprocessor(timeEncodingConfig(Map.of("epoch", "GPS")));
+        var e = assertThrows(IllegalArgumentException.class, () -> pp.buildScheduledTc(null,
+                TimeEncoding.parse("1979-01-01T00:00:00Z"), 0, 0, innerCommand()));
+        assertTrue(e.getMessage().contains("before the GPS epoch"));
+    }
+
+    @Test
+    public void testEpochNoneRequiresTcoService() {
+        var config = timeEncodingConfig(Map.of("epoch", "NONE"));
+        assertThrows(ConfigurationException.class, () -> newPostprocessor(config));
     }
 
     // ---- ST[22] position-based scheduling ----
