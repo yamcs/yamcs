@@ -56,10 +56,10 @@ public class CfsEventDecoderTest {
         ByteBuffer buf = ByteBuffer.allocate(length);
         buf.putShort(0, (short) MSG_ID);
         buf.putShort(4, (short) (length - 7)); // CCSDS packet length field
-        buf.position(12);
+        buf.position(16);
         byte[] appBytes = app.getBytes(StandardCharsets.US_ASCII);
         buf.put(appBytes);
-        buf.position(12 + 20);
+        buf.position(16 + 20);
         buf.putShort((short) eventId);
         buf.putShort((short) eventType);
         buf.putInt(0); // spacecraftId
@@ -70,7 +70,7 @@ public class CfsEventDecoderTest {
 
     @Test
     public void testValidPacket() {
-        byte[] packet = makePacket(12 + 20 + 12 + 5, "EVS", 42, 3, 1, "hello");
+        byte[] packet = makePacket(16 + 20 + 12 + 5, "EVS", 42, 3, 1, "hello");
         decoder.onTuple(null, makeTuple(packet));
 
         assertEquals(1, eventQueue.size());
@@ -98,7 +98,7 @@ public class CfsEventDecoderTest {
     public void testTruncatedPacketGeneratesWarningEvent() {
         // structurally decodable, but 5 bytes shorter than the length
         // declared in the CCSDS primary header
-        byte[] packet = makePacket(12 + 20 + 12 + 5, "EVS", 42, 1, 1, "hello");
+        byte[] packet = makePacket(16 + 20 + 12 + 5, "EVS", 42, 1, 1, "hello");
         ByteBuffer.wrap(packet).putShort(4, (short) (packet.length - 7 + 5));
         decoder.onTuple(null, makeTuple(packet));
 
