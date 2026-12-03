@@ -29,14 +29,20 @@ errorDetection (map)
 
 timeEncoding (map)
     Configures how the release time is encoded in the generated ``TC[11,4]`` command (see the
-    ``pus11`` option below). Sub-keys: ``implicitPfield`` (boolean, default ``true``), ``pfield``
-    (integer) and ``pfieldCont`` (integer, default ``-1``). If not specified, an implicit CUC
-    P-field of ``0x2e`` is used.
+    ``pus11`` option below). The time is encoded as CUC, with the following sub-keys:
+
+    * ``implicitPfield`` (boolean, default ``true``): if ``false``, the P-field is written in the command.
+    * ``pfield`` (integer, default ``0x2e``) and ``pfieldCont`` (integer, default ``-1``): the P-field octets.
+    * ``epoch`` (default ``GPS``), ``epochUTC`` and ``timeIncludesLeapSeconds``: the epoch of the encoded time, as
+      described in :doc:`../packet-preprocessor/time-encoding`. Not used if ``tcoService`` is set. The epoch
+      ``NONE`` requires ``tcoService``.
+
+    The epoch should be the same as the one used by the packet preprocessor to decode the telemetry time.
 
 tcoService (string)
     Name of a :abbr:`TCO (Time Correlation)` service. When set, the release time written in the
-    ``TC[11,4]`` command is the on-board time obtained from that service instead of the raw UTC
-    value.
+    ``TC[11,4]`` command is the on-board time obtained from that service instead of the time relative
+    to the configured epoch.
 
 pus11Crc (boolean)
     If ``true`` (the default) the generated ``TC[11,4]`` command carries a trailing CRC.

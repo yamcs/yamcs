@@ -30,6 +30,8 @@ import org.yamcs.tctm.LinkAction;
 import org.yamcs.tctm.LinkActionProvider;
 import org.yamcs.tctm.ccsds.time.CucTimeEncoder;
 import org.yamcs.time.TimeCorrelationService;
+import org.yamcs.time.TimeEpochConverter;
+import org.yamcs.time.TimeEpochConverter.Epoch;
 import org.yamcs.utils.BitBuffer;
 import org.yamcs.utils.ByteArrayUtils;
 import org.yamcs.utils.TimeEncoding;
@@ -111,6 +113,8 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
     protected CcsdsSeqCountFiller seqFiller = new CcsdsSeqCountFiller();
 
     protected CucTimeEncoder timeEncoder;
+    // null if the tcoService is used
+    TimeEpochConverter epochConverter;
     TimeCorrelationService tcoService;
 
     int pus11SourceId = 0;
@@ -173,11 +177,8 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
         if (embeddedTcCrc && errorDetectionCalculator == null) {
             throw new ConfigurationException("embeddedTcCrc requires the errorDetection to be configured");
         }
-        if (config.containsKey("timeEncoding")) {
-            timeEncoder = configureTimeEncoding(config.getConfig("timeEncoding"));
-        } else {
-            timeEncoder = new CucTimeEncoder(0x2e, true);
-        }
+        YConfiguration timeConfig = config.getConfigOrEmpty("timeEncoding");
+        timeEncoder = configureTimeEncoding(timeConfig);
         if (config.containsKey(CONFIG_KEY_TCO_SERVICE)) {
             String tcoServiceName = config.getString(CONFIG_KEY_TCO_SERVICE);
             tcoService = YamcsServer.getServer().getInstance(yamcsInstance).getService(TimeCorrelationService.class,
@@ -185,6 +186,12 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
             if (tcoService == null) {
                 throw new ConfigurationException(
                         "Cannot find a time correlation service with name " + tcoServiceName);
+            }
+        } else {
+            epochConverter = TimeEpochConverter.fromConfig(timeConfig);
+            if (epochConverter.epoch() == Epoch.NONE) {
+                throw new ConfigurationException("'epoch: NONE' requires a time correlation service, "
+                        + "set with the 'tcoService' option");
             }
         }
         if (config.containsKey("seqCounterName")) {
@@ -252,7 +259,7 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
 
     private CucTimeEncoder configureTimeEncoding(YConfiguration config) {
         boolean implicitPfield = config.getBoolean("implicitPfield", true);
-        int pfield1 = config.getInt("pfield");
+        int pfield1 = config.getInt("pfield", 0x2e);
         int pfield2 = config.getInt("pfieldCont", -1);
 
         return new CucTimeEncoder(pfield1, pfield2, implicitPfield);
@@ -523,9 +530,12 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
         offset += encodeUnsigned(groupId, scheduleTcPacket, offset, pus11GroupIdBytes);
 
         if (tcoService == null) {
-            // no time correlation: encode the release time against the Unix epoch, which the receiver is
-            // expected to decode with timeEncoding.epoch = UNIX
-            offset += timeEncoder.encode(TimeEncoding.toUnixMillisec(scheduleTime), scheduleTcPacket, offset);
+            long epochTime = epochConverter.fromInstant(scheduleTime);
+            if (epochTime < 0) {
+                throw new IllegalArgumentException("the release time " + TimeEncoding.toString(scheduleTime)
+                        + " is before the " + epochConverter.epoch() + " epoch");
+            }
+            offset += timeEncoder.encode(epochTime, scheduleTcPacket, offset);
         } else {
             long obt = tcoService.getObt(scheduleTime);
             if (obt == Long.MIN_VALUE) {
