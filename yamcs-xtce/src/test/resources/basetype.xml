@@ -43,6 +43,16 @@
 					</DefaultCalibrator>
 				</FloatDataEncoding>
 			</FloatParameterType>
+			<FloatParameterType name="latitude_inherited_t"
+				baseType="latitude_t"
+				shortDescription="Inherits the UnitSet of latitude_t" />
+			<FloatParameterType name="latitude_overridden_t"
+				baseType="latitude_t"
+				shortDescription="Overrides the UnitSet of latitude_t">
+				<UnitSet>
+					<Unit>arcmin</Unit>
+				</UnitSet>
+			</FloatParameterType>
 		</ParameterTypeSet>
 		<ParameterSet>
 			<Parameter parameterTypeRef="latitude_t" name="latitude" />
@@ -74,6 +84,14 @@
 				<ValidRangeSet>
 					<ValidRange minInclusive="10.0" maxExclusive="40.0" />
 				</ValidRangeSet>
+			</FloatArgumentType>
+			<FloatArgumentType name="temperature_inherited_t"
+				baseType="temperature_t" />
+			<FloatArgumentType name="temperature_overridden_t"
+				baseType="temperature_t">
+				<UnitSet>
+					<Unit>K</Unit>
+				</UnitSet>
 			</FloatArgumentType>
 		</ArgumentTypeSet>
 		<MetaCommandSet>
