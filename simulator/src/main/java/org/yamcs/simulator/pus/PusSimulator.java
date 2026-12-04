@@ -36,7 +36,7 @@ import org.yamcs.simulator.UdpTmFrameLink;
  * <li>ST[09] - time management - only sending the time packet</li>
  * <li>ST[11] - time based schedule</li>
  * <li>ST[12] - on-board monitoring - parameter monitoring subservice</li>
- * <li>ST[13] - large packet transfer</li>
+ * <li>ST[13] - large packet transfer - not supported, CFDP is used instead</li>
  * <li>ST[14] - real-time forwarding control</li>
  * <li>ST[15] - on-board storage and retrieval - storage, selection, copy and retrieval, see Pus15Service</li>
  * <li>ST[17] - test</li>
@@ -91,7 +91,6 @@ public class PusSimulator extends AbstractSimulator {
     Pus9Service pus9Service;
     Pus11Service pus11Service;
     Pus12Service pus12Service;
-    Pus13Service pus13Service;
     Pus14Service pus14Service;
     Pus15Service pus15Service;
     Pus17Service pus17Service;
@@ -141,7 +140,6 @@ public class PusSimulator extends AbstractSimulator {
         pus9Service = new Pus9Service(this);
         pus11Service = new Pus11Service(this);
         pus12Service = new Pus12Service(this);
-        pus13Service = new Pus13Service(this);
         pus14Service = new Pus14Service(this);
         pus15Service = new Pus15Service(this);
         pus17Service = new Pus17Service(this);
@@ -164,7 +162,6 @@ public class PusSimulator extends AbstractSimulator {
         pus9Service.start();
         pus11Service.start();
         pus12Service.start();
-        pus13Service.start();
         pus22Service.start();
     }
 
@@ -296,7 +293,6 @@ public class PusSimulator extends AbstractSimulator {
                 case 9 -> pus9Service.executeTc(commandPacket);
                 case 11 -> pus11Service.executeTc(commandPacket);
                 case 12 -> pus12Service.executeTc(commandPacket);
-                case 13 -> pus13Service.executeTc(commandPacket);
                 case 14 -> pus14Service.executeTc(commandPacket);
                 case 15 -> pus15Service.executeTc(commandPacket);
                 case 17 -> pus17Service.executeTc(commandPacket);

@@ -21,8 +21,8 @@ import java.util.Map;
  * its size is taken from its own CCSDS packet data length field. On the ground side the request is
  * typed /PUS/EmbeddedTcType, so the command post-processor fills in its sequence count and length
  * and appends its CRC (see mdb/pus19.xml). When a matching ST[05] event fires and both status layers are enabled, the stored bytes are reconstructed
- * into a {@link PusTcPacket} and dispatched via {@link PusSimulator#processTc}, the same mechanism
- * Pus13Service uses for reassembled large commands -- the released request gets its own independent
+ * into a {@link PusTcPacket} and dispatched via {@link PusSimulator#processTc}, the same path as a
+ * command from ground -- the released request gets its own independent
  * ACK/NACK/completion chain, exactly as if it had arrived from ground.
  *
  * <p>

@@ -15,7 +15,7 @@ CCSDS frame links. See [ground architecture](pus_native_arch.md) for link config
 | [PusTimeEncoding](../simulator/src/main/java/org/yamcs/simulator/pus/PusTimeEncoding.java) | Configurable CUC width, P-field and simulator/UNIX epoch |
 | [PusPackedFields](../simulator/src/main/java/org/yamcs/simulator/pus/PusPackedFields.java) | Packed service-data integer fields |
 
-`PusSimulator` constructs ST[02,03,05,09,11,12,13,14,15,17,19,20,21,22,128,130] services. It acknowledges exported TC[131,4] commands with ST[01] reports. ST[06] is a proposal. Its `doStart()` creates one `ScheduledThreadPoolExecutor(1)`, schedules command
+`PusSimulator` constructs ST[02,03,05,09,11,12,14,15,17,19,20,21,22,128,130] services. It acknowledges exported TC[131,4] commands with ST[01] reports. ST[06] is a proposal. Its `doStart()` creates one `ScheduledThreadPoolExecutor(1)`, schedules command
 processing every 200 ms, and starts the services requiring periodic work. Long blocking sleeps
 would delay every service; retrieval and sequence work use cancellable scheduled tasks.
 
@@ -84,7 +84,6 @@ a nested value structure; they are not required for the ordinary repeated-contai
 | ST[03] | HK/diagnostic structure registries and periodic reports |
 | ST[05]/ST[19] | `Pus5Service` directly calls `pus19Service.onEvent`; no separate event bus |
 | ST[12] | Monitoring definitions sample simulator data and raise ST[05] events |
-| ST[13] | One uplink reassembly; periodic synthetic fragmented downlinks |
 | ST[14] | In-memory forwarding configurations, central TM gate |
 | ST[15] | Per-store contents and selection, scheduled retrieval |
 | ST[20] | In-memory uint16 ID → uint32 value map |

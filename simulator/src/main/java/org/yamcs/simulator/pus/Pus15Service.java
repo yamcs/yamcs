@@ -35,7 +35,7 @@ import org.yamcs.utils.BitBuffer;
  * <p>
  * <b>Threading:</b> all background retrieval work runs on {@link PusSimulator#executor}, the same
  * single-thread scheduled executor used by every other periodic service (Pus3Service HK
- * generation, Pus13Service fragmented downlinks, etc.) -- there is no concurrent access to
+ * generation, Pus12Service monitoring, etc.) -- there is no concurrent access to
  * {@link PacketStore} state, so no additional synchronization is needed.
  */
 public class Pus15Service extends AbstractPusService {
