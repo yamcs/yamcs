@@ -34,7 +34,12 @@ message ListReportTypesRequest {
 }
 
 message ListReportTypesResponse {
+  // One entry per report type and space system
   repeated ReportTypeItem types = 1;
+
+  // The space systems whose reports are collected, in configuration order. A mission database
+  // that keeps each on-board computer in a space system of its own has one entry per computer.
+  repeated string spaceSystems = 2;
 }
 
 message ReportTypeItem {
@@ -44,6 +49,9 @@ message ReportTypeItem {
   optional uint32 service = 3;
   optional uint32 subtype = 4;
   optional ReportSnapshot latest = 5;
+
+  // The space system that holds this report
+  optional string spaceSystem = 6;
 }
 
 message ListReportsRequest {
@@ -59,6 +67,8 @@ message ListReportsRequest {
   optional string next = 6;
   // Defaults to 50, at most 200.
   optional uint32 limit = 7;
+  // Only reports of this space system.
+  optional string spaceSystem = 8;
 }
 
 message ListReportsResponse {
@@ -110,6 +120,8 @@ message ReportSnapshot {
   repeated uint32 rejectedPages = 20;
   // MDB packet container used to authorize the archived response.
   optional string packetName = 21;
+  // The space system the report belongs to. Set when the report is read; not stored.
+  optional string spaceSystem = 22;
 }
 
 message ReportPage {

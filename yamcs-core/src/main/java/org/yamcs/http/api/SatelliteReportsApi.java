@@ -35,29 +35,47 @@ public final class SatelliteReportsApi extends AbstractSatelliteReportsApi<Conte
     public void listReportTypes(Context ctx, ListReportTypesRequest request,
             Observer<ListReportTypesResponse> observer) {
         var service = service(request.getInstance());
-        var response = ListReportTypesResponse.newBuilder();
+        var response = ListReportTypesResponse.newBuilder().addAllSpaceSystems(service.spaceSystems());
         for (var profile : service.profiles()) {
             if (!canRead(ctx.user, profile)) {
                 continue;
             }
             var item = ReportTypeItem.newBuilder().setType(profile.type()).setTitle(profile.title())
                     .setService(profile.service()).setSubtype(profile.subtype());
-            var latest = latestReadable(ctx.user, service, profile.type());
+            String spaceSystem = service.spaceSystemOf(profile.containerName());
+            if (spaceSystem != null) {
+                item.setSpaceSystem(spaceSystem);
+            }
+            var latest = latestReadable(ctx.user, service, profile.type(), spaceSystem);
             if (latest != null) {
-                item.setLatest(redact(ctx.user, latest));
+                item.setLatest(present(service, ctx.user, latest));
             }
             response.addTypes(item);
         }
         observer.complete(response.build());
     }
 
-    private static ReportSnapshot latestReadable(User user, SatelliteReportService collector, String type) {
+    // The archive is shared by all space systems, and a report says which one it belongs to through
+    // its container name.
+    private static boolean inSpaceSystem(SatelliteReportService collector, ReportSnapshot snapshot,
+            String spaceSystem) {
+        return spaceSystem == null || spaceSystem.equals(collector.spaceSystemOf(snapshot.getPacketName()));
+    }
+
+    private static ReportSnapshot present(SatelliteReportService collector, User user, ReportSnapshot snapshot) {
+        var visible = redact(user, snapshot);
+        String spaceSystem = collector.spaceSystemOf(snapshot.getPacketName());
+        return spaceSystem == null ? visible : visible.toBuilder().setSpaceSystem(spaceSystem).build();
+    }
+
+    private static ReportSnapshot latestReadable(User user, SatelliteReportService collector, String type,
+            String spaceSystem) {
         Long beforeTime = null;
         String beforeId = null;
         for (;;) {
             var batch = collector.archive().list(type, null, null, beforeTime, beforeId, 25, true);
             for (var snapshot : batch) {
-                if (canReadSnapshot(user, snapshot)) {
+                if (canReadSnapshot(user, snapshot) && inSpaceSystem(collector, snapshot, spaceSystem)) {
                     return snapshot;
                 }
             }
@@ -83,7 +101,11 @@ public final class SatelliteReportsApi extends AbstractSatelliteReportsApi<Conte
         if (type != null && service.profile(type) == null) {
             throw new NotFoundException("Unknown satellite report type");
         }
-        var filters = new Filters(request.getInstance(), type, start, stop);
+        String spaceSystem = request.hasSpaceSystem() ? request.getSpaceSystem() : null;
+        if (spaceSystem != null && !service.spaceSystems().contains(spaceSystem)) {
+            throw new NotFoundException("Satellite reports are not collected for that space system");
+        }
+        var filters = new Filters(request.getInstance(), type, start, stop, spaceSystem);
         var before = request.hasNext() ? decodeToken(request.getNext(), filters) : null;
 
         // Permissions can hide entries within a page, including command-only outcomes.
@@ -94,8 +116,9 @@ public final class SatelliteReportsApi extends AbstractSatelliteReportsApi<Conte
                     before == null ? null : before.time(), before == null ? null : before.id(), batchSize, false);
             for (var snapshot : batch) {
                 before = cursor(filters, snapshot);
-                if (canReadSnapshot(ctx.user, snapshot) && isVisible(ctx.user, snapshot)) {
-                    reports.add(redact(ctx.user, snapshot));
+                if (canReadSnapshot(ctx.user, snapshot) && isVisible(ctx.user, snapshot)
+                        && inSpaceSystem(service, snapshot, spaceSystem)) {
+                    reports.add(present(service, ctx.user, snapshot));
                     if (reports.size() > limit) {
                         break;
                     }
@@ -120,7 +143,7 @@ public final class SatelliteReportsApi extends AbstractSatelliteReportsApi<Conte
         if (snapshot == null || !canReadSnapshot(ctx.user, snapshot) || !isVisible(ctx.user, snapshot)) {
             throw new NotFoundException("Unknown satellite report");
         }
-        observer.complete(redact(ctx.user, snapshot));
+        observer.complete(present(service, ctx.user, snapshot));
     }
 
     private static boolean canRead(User user, ReportProfile profile) {
@@ -184,7 +207,7 @@ public final class SatelliteReportsApi extends AbstractSatelliteReportsApi<Conte
         }
     }
 
-    private record Filters(String instance, String type, Long start, Long stop) {
+    private record Filters(String instance, String type, Long start, Long stop, String spaceSystem) {
     }
 
     private record PageToken(Filters filters, long time, String id) {

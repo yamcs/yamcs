@@ -79,6 +79,11 @@ final class ReportAssembler {
             return identity.getType() + ":" + identity.getCommand().getId();
         }
 
+        /** The report container the request expects, which also says which space system it addressed. */
+        String packetName() {
+            return identity.getPacketName();
+        }
+
         long deadline() {
             return deadline;
         }

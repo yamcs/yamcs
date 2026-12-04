@@ -23,6 +23,18 @@
 
     @if (view !== "snapshot") {
       <div class="filters">
+        @if (spaceSystems().length > 1) {
+          <label class="field">
+            <span>Space system</span>
+            <select #systemSelect class="ya-input" (change)="selectSpaceSystem(systemSelect.value)">
+              @for (system of spaceSystems(); track system) {
+                <option [value]="system" [selected]="spaceSystem() === system">
+                  {{ system }}
+                </option>
+              }
+            </select>
+          </label>
+        }
         <label class="field">
           <span>Report type</span>
           <select

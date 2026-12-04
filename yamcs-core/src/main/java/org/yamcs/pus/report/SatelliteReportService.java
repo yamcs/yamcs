@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -94,6 +95,7 @@ public class SatelliteReportService extends AbstractYamcsService implements Stre
         spec.addOption("commandApid", OptionType.INTEGER).withDefault(-1);
         spec.addOption("correlation", OptionType.MAP).withSpec(Spec.ANY);
         spec.addOption("reportProfiles", OptionType.MAP).withSpec(Spec.ANY);
+        spec.addOption("spaceSystems", OptionType.LIST).withElementType(OptionType.STRING);
         return spec;
     }
 
@@ -389,7 +391,18 @@ public class SatelliteReportService extends AbstractYamcsService implements Stre
     }
 
     private ReportProfile profileForCommand(Tuple tuple) {
-        return matchesCommandApid(tuple) ? reportForPacket(tuple.getColumn(PreparedCommand.CNAME_BINARY)) : null;
+        if (!matchesCommandApid(tuple)) {
+            return null;
+        }
+        byte[] bytes = tuple.getColumn(PreparedCommand.CNAME_BINARY);
+        if (reportForPacket(bytes) == null) {
+            return null;
+        }
+        // The same request exists in every configured space system; the command's name says which one was asked.
+        String commandName = tuple.hasColumn(PreparedCommand.CNAME_CMDNAME)
+                ? tuple.<String>getColumn(PreparedCommand.CNAME_CMDNAME)
+                : null;
+        return decoder.expectedFor(bytes[7] & 0xff, bytes[8] & 0xff, commandName);
     }
 
     private static boolean isScheduled(Tuple tuple) {
@@ -527,7 +540,15 @@ public class SatelliteReportService extends AbstractYamcsService implements Stre
         return windows.values().stream()
                 .filter(window -> window.attempt().matches(page.profile().type(), page.receptionTime(),
                         page.echo(), reorderMillis))
+                .filter(window -> sameSpaceSystem(window.attempt().packetName(), page.profile().containerName()))
                 .toList();
+    }
+
+    // A page answers a request only when both belong to the same space system. Attempts saved before
+    // space systems were configured carry the container name too, so they compare the same way.
+    private boolean sameSpaceSystem(String requested, String received) {
+        return requested == null || requested.isEmpty()
+                || Objects.equals(decoder.spaceSystemOf(requested), decoder.spaceSystemOf(received));
     }
 
     private boolean recoverScheduledEcho(DecodedPage page, long elapsed) {
@@ -614,6 +635,16 @@ public class SatelliteReportService extends AbstractYamcsService implements Stre
 
     public ReportProfile profile(String type) {
         return decoder.profile(type);
+    }
+
+    /** The space systems whose reports are collected, in configuration order. */
+    public List<String> spaceSystems() {
+        return decoder.spaceSystems();
+    }
+
+    /** The configured space system a report container or command belongs to, or null. */
+    public String spaceSystemOf(String qualifiedName) {
+        return decoder.spaceSystemOf(qualifiedName);
     }
 
     public ReportArchive archive() {

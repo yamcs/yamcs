@@ -8,6 +8,9 @@ export interface ReportTypeItem {
   service: number;
   subtype: number;
   latest?: ReportSnapshot;
+  // The space system that holds the report. A mission database that keeps
+  // each on-board computer in its own space system lists a type once per computer.
+  spaceSystem?: string;
 }
 
 export interface ReportSnapshot {
@@ -29,6 +32,7 @@ export interface ReportSnapshot {
   withheldPackets?: number;
   issues?: string[];
   pages?: ReportPage[];
+  spaceSystem?: string;
 }
 
 export interface ReportCommand {
@@ -63,6 +67,7 @@ export interface ReportFilters {
   type: string;
   start?: string;
   stop?: string;
+  spaceSystem?: string;
 }
 
 export interface ReportHistoryPage {

@@ -103,9 +103,36 @@ export class SatelliteReportsComponent {
     loader: ({ params }) => this.client.getReport(params.instance, params.id),
   });
 
+  // Reports are collected per space system. With one space system there is nothing to choose.
+  readonly spaceSystems = computed(() => {
+    const names = new Set<string>();
+    for (const item of this.catalog.hasValue() ? this.catalog.value() : []) {
+      if (item.spaceSystem) {
+        names.add(item.spaceSystem);
+      }
+    }
+    return Array.from(names);
+  });
+
+  readonly spaceSystem = computed(() => {
+    const names = this.spaceSystems();
+    const wanted = this.snapshot.hasValue()
+      ? this.snapshot.value().spaceSystem
+      : this.query().get('system');
+    return wanted && names.includes(wanted) ? wanted : names[0];
+  });
+
+  private types = computed(() => {
+    const all = this.catalog.hasValue() ? this.catalog.value() : [];
+    const spaceSystem = this.spaceSystem();
+    return spaceSystem
+      ? all.filter((item) => item.spaceSystem === spaceSystem)
+      : all;
+  });
+
   readonly groups = computed(() => {
     const groups = new Map<number, ReportTypeItem[]>();
-    const types = this.catalog.hasValue() ? this.catalog.value() : [];
+    const types = this.types();
     for (const type of types) {
       const group = groups.get(type.service) ?? [];
       group.push(type);
@@ -118,12 +145,13 @@ export class SatelliteReportsComponent {
     const type = this.snapshot.hasValue()
       ? this.snapshot.value().type
       : this.query().get('type');
-    const types = this.catalog.hasValue() ? this.catalog.value() : [];
+    const types = this.types();
     return type ? types.find((item) => item.type === type) : types[0];
   });
 
   readonly scopeParams = computed(() => ({
     c: this.context(),
+    system: this.spaceSystems().length > 1 ? this.spaceSystem() : undefined,
     type: this.selected()?.type ?? this.query().get('type'),
     interval: this.query().get('interval'),
     start: this.start(),
@@ -171,6 +199,8 @@ export class SatelliteReportsComponent {
           type,
           start: this.start(),
           stop: this.stop(),
+          spaceSystem:
+            this.spaceSystems().length > 1 ? this.spaceSystem() : undefined,
         },
       };
     },
@@ -178,6 +208,7 @@ export class SatelliteReportsComponent {
       equal: (a, b) =>
         a?.instance === b?.instance &&
         a?.filters.type === b?.filters.type &&
+        a?.filters.spaceSystem === b?.filters.spaceSystem &&
         a?.filters.start === b?.filters.start &&
         a?.filters.stop === b?.filters.stop,
     },
@@ -214,6 +245,19 @@ export class SatelliteReportsComponent {
     } else {
       this.catalog.reload();
     }
+  }
+
+  selectSpaceSystem(system: string) {
+    this.router.navigate(
+      [
+        this.view === 'history'
+          ? '/satellite-reports/history'
+          : '/satellite-reports',
+      ],
+      {
+        queryParams: { ...this.scopeParams(), system },
+      },
+    );
   }
 
   selectType(type: string) {

@@ -54,6 +54,28 @@ class ReportDecoderTest {
     }
 
     @Test
+    void resolvesDefaultBindingsFromTheConfiguredSpaceSystems() {
+        String home = root.getSubsystemName();
+        var sameSystem = new ReportDecoder("test", mdb, root,
+                YConfiguration.wrap(Map.of("spaceSystems", List.of(home + "/"))));
+        assertEquals(List.of(home), sameSystem.spaceSystems());
+        assertEquals(home + "/time_based_schedule_detail_report", sameSystem.profile("11-10").containerName());
+        assertEquals(17, sameSystem.profiles().size());
+        // With one space system a request belongs to it whatever the command is called.
+        assertEquals(sameSystem.profile("11-10"), sameSystem.expectedFor(11, 9, "/other/place/command"));
+        assertEquals(home, sameSystem.spaceSystemOf("/other/place/report"));
+
+        var otherSystem = YConfiguration.wrap(Map.of("spaceSystems", List.of("/elsewhere/node")));
+        var error = assertThrows(ConfigurationException.class, () -> new ReportDecoder("test", mdb, root, otherSystem));
+        assertTrue(error.getMessage().contains("/elsewhere/node/"), error.getMessage());
+
+        for (List<String> invalid : List.of(List.<String> of(), List.of(home, home), List.of("relative/name"))) {
+            assertThrows(ConfigurationException.class, () -> new ReportDecoder("test", mdb, root,
+                    YConfiguration.wrap(Map.of("spaceSystems", invalid))));
+        }
+    }
+
+    @Test
     void mapsEveryWireRequestAndExtractsRenderableRows() {
         assertEquals(17, decoder.profiles().size());
         assertNull(decoder.expectedFor(11, 4));

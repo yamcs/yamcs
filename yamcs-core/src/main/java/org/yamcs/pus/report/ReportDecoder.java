@@ -4,6 +4,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -102,8 +103,11 @@ final class ReportDecoder {
                             + "slot_reports[].allotted_time slot_reports[].done_flag",
                     21));
 
-    private final Map<String, Binding> bindings = new LinkedHashMap<>();
-    private final Map<Integer, ReportProfile> byRequest = new LinkedHashMap<>();
+    // One binding per report type and space system. A mission database that keeps each on-board
+    // computer in a space system of its own has the same report in each of them.
+    private final Map<String, List<Binding>> bindings = new LinkedHashMap<>();
+    private final Map<Integer, List<ReportProfile>> byRequest = new LinkedHashMap<>();
+    private final List<String> spaceSystems;
     private final SequenceContainer root;
     private final XtceTmExtractor extractor;
 
@@ -116,41 +120,131 @@ final class ReportDecoder {
         config.setSubscribePacketNameContainers(false);
         extractor = new XtceTmExtractor(mdb, new ProcessorData(instance, "SatelliteReports", mdb, config));
 
-        String spaceSystem = this.root.getSubsystemName();
-        String defaultPrefix = spaceSystem.endsWith("/") ? spaceSystem : spaceSystem + "/";
+        // The reports live next to the root container unless spaceSystems names where they are.
+        spaceSystems = configuredSpaceSystems(args, this.root.getSubsystemName());
+        boolean several = spaceSystems.size() > 1;
         var overrides = args.getConfigOrEmpty("reportProfiles");
         var correlations = args.getConfigOrEmpty("correlation");
-        for (Definition definition : DEFINITIONS) {
-            String type = definition.type();
-            Binding binding = bind(mdb, definition, defaultPrefix, overrides.getConfigOrEmpty(type),
-                    correlations.containsKey(type) ? correlations.getConfig(type) : null);
-            bindings.put(type, binding);
-            for (int subtype : definition.requestSubtypes()) {
-                byRequest.put(messageType(definition.service(), subtype), binding.profile());
-            }
-            extractor.startProviding(binding.container());
-            extractor.startProviding(binding.pageNumber());
-            extractor.startProviding(binding.totalPages());
-            extractor.startProviding(binding.payload());
-            if (binding.echo() != null) {
-                extractor.startProviding(binding.echo());
+        var types = new LinkedHashSet<String>();
+        for (String spaceSystem : spaceSystems) {
+            String defaultPrefix = prefixOf(spaceSystem);
+            for (Definition definition : DEFINITIONS) {
+                String type = definition.type();
+                types.add(type);
+                Binding binding = bind(mdb, definition, defaultPrefix, several, overrides.getConfigOrEmpty(type),
+                        correlations.containsKey(type) ? correlations.getConfig(type) : null);
+                bindings.computeIfAbsent(type, key -> new ArrayList<>()).add(binding);
+                for (int subtype : definition.requestSubtypes()) {
+                    byRequest.computeIfAbsent(messageType(definition.service(), subtype), key -> new ArrayList<>())
+                            .add(binding.profile());
+                }
+                extractor.startProviding(binding.container());
+                extractor.startProviding(binding.pageNumber());
+                extractor.startProviding(binding.totalPages());
+                extractor.startProviding(binding.payload());
+                if (binding.echo() != null) {
+                    extractor.startProviding(binding.echo());
+                }
             }
         }
-        validateKeys(overrides, bindings.keySet());
-        validateKeys(correlations, bindings.keySet());
+        validateKeys(overrides, types);
+        validateKeys(correlations, types);
     }
 
+    private static List<String> configuredSpaceSystems(YConfiguration args, String rootSpaceSystem) {
+        if (!args.containsKey("spaceSystems")) {
+            return List.of(rootSpaceSystem);
+        }
+        List<String> configured = args.getList("spaceSystems");
+        var names = new ArrayList<String>();
+        for (String name : configured) {
+            String trimmed = name.length() > 1 && name.endsWith("/") ? name.substring(0, name.length() - 1) : name;
+            if (!trimmed.startsWith("/") || names.contains(trimmed)) {
+                throw new ConfigurationException(
+                        "spaceSystems must list distinct qualified space system names, not " + name);
+            }
+            names.add(trimmed);
+        }
+        if (names.isEmpty()) {
+            throw new ConfigurationException("spaceSystems must name at least one space system");
+        }
+        return List.copyOf(names);
+    }
+
+    private static String prefixOf(String spaceSystem) {
+        return spaceSystem.endsWith("/") ? spaceSystem : spaceSystem + "/";
+    }
+
+    // An override names an MDB item for every configured space system at once, so with several of
+    // them it has to be relative to the space system.
+    private static String qualify(String prefix, String name, boolean several) {
+        if (!name.startsWith("/")) {
+            return prefix + name;
+        }
+        if (several) {
+            throw new ConfigurationException("Satellite report configuration names " + name
+                    + "; with several spaceSystems a name must be relative to the space system");
+        }
+        return name;
+    }
+
+    /** Every report of every configured space system. */
     Collection<ReportProfile> profiles() {
-        return bindings.values().stream().map(Binding::profile).toList();
+        return bindings.values().stream().flatMap(List::stream).map(Binding::profile).toList();
     }
 
+    /** The report of that type in the first configured space system. */
     ReportProfile profile(String type) {
-        Binding binding = bindings.get(type);
-        return binding == null ? null : binding.profile();
+        List<Binding> found = bindings.get(type);
+        return found == null ? null : found.get(0).profile();
     }
 
+    /** The report a request asks for, in the first configured space system. */
     ReportProfile expectedFor(int service, int subtype) {
-        return byRequest.get(messageType(service, subtype));
+        List<ReportProfile> found = byRequest.get(messageType(service, subtype));
+        return found == null ? null : found.get(0);
+    }
+
+    /** The report a request asks for, in the space system the request command belongs to. */
+    ReportProfile expectedFor(int service, int subtype, String commandName) {
+        List<ReportProfile> found = byRequest.get(messageType(service, subtype));
+        if (found == null) {
+            return null;
+        }
+        if (found.size() == 1) {
+            return found.get(0);
+        }
+        String owner = spaceSystemOf(commandName);
+        for (ReportProfile profile : found) {
+            if (owner != null && owner.equals(spaceSystemOf(profile.containerName()))) {
+                return profile;
+            }
+        }
+        return null;
+    }
+
+    List<String> spaceSystems() {
+        return spaceSystems;
+    }
+
+    /**
+     * The configured space system a qualified name lies in: the only one when a single space system is
+     * configured, otherwise the longest one that is a prefix of the name, or null.
+     */
+    String spaceSystemOf(String qualifiedName) {
+        if (spaceSystems.size() == 1) {
+            return spaceSystems.get(0);
+        }
+        String owner = null;
+        if (qualifiedName != null) {
+            for (String candidate : spaceSystems) {
+                if (qualifiedName.startsWith(prefixOf(candidate))
+                        && (owner == null || candidate.length() > owner.length())) {
+                    owner = candidate;
+                }
+            }
+        }
+        return owner;
     }
 
     DecodedPage decode(byte[] bytes, long generationTime, long receptionTime, int seq, SequenceContainer rootOverride) {
@@ -159,14 +253,19 @@ final class ReportDecoder {
         }
         String type = Byte.toUnsignedInt(bytes[PUS_SERVICE_OFFSET]) + "-"
                 + Byte.toUnsignedInt(bytes[PUS_SUBTYPE_OFFSET]);
-        Binding binding = bindings.get(type);
-        if (binding == null) {
+        List<Binding> candidates = bindings.get(type);
+        if (candidates == null) {
             return null;
         }
 
         SequenceContainer packetRoot = rootOverride == null ? root : rootOverride;
         var result = extractor.processPacket(bytes, generationTime, receptionTime, seq, packetRoot);
-        if (result.getContainerResult().stream().noneMatch(r -> r.getContainer() == binding.container())) {
+        // The container that matched says which space system, and so which on-board computer, sent the page.
+        Binding binding = candidates.stream()
+                .filter(candidate -> result.getContainerResult().stream()
+                        .anyMatch(r -> r.getContainer() == candidate.container()))
+                .findFirst().orElse(null);
+        if (binding == null) {
             return null;
         }
         var page = packetValue(result, binding.pageNumber(), binding.container());
@@ -223,29 +322,30 @@ final class ReportDecoder {
         return Double.isFinite(value) ? "decimal:" + Double.toHexString(value == 0 ? 0 : value) : null;
     }
 
-    private static Binding bind(Mdb mdb, Definition definition, String defaultPrefix, YConfiguration overrides,
-            YConfiguration correlation) {
+    private static Binding bind(Mdb mdb, Definition definition, String defaultPrefix, boolean several,
+            YConfiguration overrides, YConfiguration correlation) {
         validateKeys(overrides, Set.of("container", "pageNumberParameter", "totalPagesParameter", "payloadParameter"));
-        String containerName = overrides.getString("container", defaultPrefix + definition.containerName());
+        String containerName = qualify(defaultPrefix, overrides.getString("container", definition.containerName()),
+                several);
         SequenceContainer container = mdb.getSequenceContainer(containerName);
         if (container == null || !containerName.equals(container.getQualifiedName())) {
             throw new ConfigurationException("Satellite report " + definition.type() + " has no MDB container "
                     + containerName);
         }
 
-        String paginationPrefix = defaultPrefix + "spare_s" + definition.service();
-        Parameter page = resolve(mdb, container, overrides.getString("pageNumberParameter",
-                paginationPrefix + "_page_number"));
-        Parameter total = resolve(mdb, container, overrides.getString("totalPagesParameter",
-                paginationPrefix + "_total_pages"));
+        String pagination = "spare_s" + definition.service();
+        Parameter page = resolve(mdb, container, qualify(defaultPrefix,
+                overrides.getString("pageNumberParameter", pagination + "_page_number"), several));
+        Parameter total = resolve(mdb, container, qualify(defaultPrefix,
+                overrides.getString("totalPagesParameter", pagination + "_total_pages"), several));
         requireUnsignedEncoding(container, page.getQualifiedName(), page.getParameterType(), 16);
         requireUnsignedEncoding(container, total.getQualifiedName(), total.getParameterType(), 16);
         if (page == total) {
             throw invalidField(container, page.getQualifiedName(), "page number and total page count must be distinct");
         }
 
-        Parameter payload = resolve(mdb, container,
-                overrides.getString("payloadParameter", defaultPrefix + definition.payload()));
+        Parameter payload = resolve(mdb, container, qualify(defaultPrefix,
+                overrides.getString("payloadParameter", definition.payload()), several));
         DataType rowType = payload.getParameterType();
         if (definition.shape().arrayMember != null) {
             String member = definition.shape().arrayMember;
@@ -291,7 +391,8 @@ final class ReportDecoder {
         String attribute = null;
         if (correlation != null) {
             validateKeys(correlation, Set.of("telemetryParameter", "commandArgument", "commandHistoryAttribute"));
-            echo = resolve(mdb, container, correlation.getString("telemetryParameter"));
+            echo = resolve(mdb, container,
+                    qualify(defaultPrefix, correlation.getString("telemetryParameter"), several));
             argument = correlation.getString("commandArgument", null);
             attribute = correlation.getString("commandHistoryAttribute", null);
             if ((argument == null) == (attribute == null)
