@@ -1,13 +1,10 @@
 package org.yamcs.simulator;
 
 import java.nio.file.Path;
-import java.util.ArrayList;
-import java.util.List;
 
 import org.yamcs.simulator.pus.PusPacketConfig;
 
 import com.beust.jcommander.Parameter;
-import com.beust.jcommander.converters.IParameterSplitter;
 import com.beust.jcommander.converters.PathConverter;
 
 public class SimulatorArgs {
@@ -121,9 +118,9 @@ public class SimulatorArgs {
     @Parameter(names = "--pus-packet-store-size-unit-bytes", description = "bytes per S15 store capacity unit")
     public int pusPacketStoreSizeUnitBytes = PusPacketConfig.DEFAULT_PACKET_STORE_SIZE_UNIT_BYTES;
 
-    @Parameter(names = "--pus-telemetry-mdb", converter = PathConverter.class, splitter = MdbPathSplitter.class,
-            description = "XTCE file for PUS telemetry (repeat for multiple files)")
-    public List<Path> pusTelemetryMdbFiles = new ArrayList<>();
+    @Parameter(names = "--pus-telemetry-mdb-loaders",
+            description = "MDB loader tree for PUS telemetry, as a YAML list in the format of an instance's mdb section")
+    public String pusTelemetryMdbLoaders;
 
     @Parameter(names = "--pus-housekeeping-period")
     public int pusHousekeepingPeriod = 200;
@@ -175,11 +172,4 @@ public class SimulatorArgs {
 
     @Parameter(names = "--encryption-args", description = "Arguments to pass to the SDLS implementation")
     public String encryptionArgs;
-
-    public static class MdbPathSplitter implements IParameterSplitter {
-        @Override
-        public List<String> split(String path) {
-            return List.of(path);
-        }
-    }
 }

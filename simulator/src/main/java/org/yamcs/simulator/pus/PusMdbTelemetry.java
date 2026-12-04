@@ -2,7 +2,6 @@ package org.yamcs.simulator.pus;
 
 import java.nio.ByteOrder;
 import java.nio.charset.Charset;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -36,6 +35,7 @@ import org.yamcs.xtce.IntegerDataEncoding;
 import org.yamcs.xtce.IntegerValue;
 import org.yamcs.xtce.MatchCriteria;
 import org.yamcs.xtce.Member;
+import org.yamcs.xtce.ORedConditions;
 import org.yamcs.xtce.OperatorType;
 import org.yamcs.xtce.Parameter;
 import org.yamcs.xtce.ParameterEntry;
@@ -78,17 +78,17 @@ public final class PusMdbTelemetry {
         this.events = List.copyOf(events);
     }
 
-    public static PusMdbTelemetry load(Path file) {
-        return load(List.of(file));
-    }
-
-    public static PusMdbTelemetry load(List<Path> files) {
-        var specs = files.stream()
-                .map(file -> YConfiguration.wrap(Map.of("type", "xtce", "spec", file.toAbsolutePath().toString())))
+    /**
+     * Loads from an MDB loader tree, in the format of an instance's {@code mdb} section (including
+     * {@code subLoaders}).
+     */
+    public static PusMdbTelemetry load(List<YConfiguration> loaders) {
+        var files = loaders.stream()
+                .map(loader -> String.valueOf(loader.containsKey("spec") ? loader.get("spec") : loader.get("type")))
                 .toList();
         var reports = new LinkedHashMap<Identity, List<Template>>();
         try {
-            var mdb = MdbFactory.createInstance(specs, false, false);
+            var mdb = MdbFactory.createInstance(loaders, false, false);
             var leaves = mdb.getSequenceContainers().stream()
                     .filter(c -> mdb.getInheritingContainers(c) == null || mdb.getInheritingContainers(c).isEmpty())
                     .sorted(Comparator.comparing(SequenceContainer::getQualifiedName))
@@ -151,10 +151,11 @@ public final class PusMdbTelemetry {
     private static Template readTemplate(SequenceContainer leaf) {
         var chain = new ArrayList<SequenceContainer>();
         var selectors = new ArrayList<Criterion>();
+        var alternatives = new ArrayList<ORedConditions>();
         boolean supportedCriteria = true;
         for (var container = leaf; container != null; container = container.getBaseContainer()) {
             chain.add(container);
-            supportedCriteria &= collectCriteria(container.getRestrictionCriteria(), selectors);
+            supportedCriteria &= collectCriteria(container.getRestrictionCriteria(), selectors, alternatives);
         }
 
         var serviceCriterion = equality(selectors, Selector.SERVICE);
@@ -190,9 +191,15 @@ public final class PusMdbTelemetry {
 
         var values = Map.of(Selector.APID, apid, Selector.SERVICE, service, Selector.SUBSERVICE, subtype, idSelector, id);
         for (var criterion : selectors) {
-            Integer actual = values.get(criterion.selector);
-            if (actual == null || !criterion.matches(actual)) {
+            if (!criterion.matches(values)) {
                 throw new IllegalArgumentException("restriction cannot be reproduced: " + criterion.ref);
+            }
+        }
+        // An ORed restriction, such as a node accepting any of its APIDs, cannot select the report, but the
+        // selectors above must satisfy one of its branches.
+        for (var alternative : alternatives) {
+            if (!satisfies(alternative, values)) {
+                throw new IllegalArgumentException("no branch of an ORed restriction matches APID " + apid);
             }
         }
 
@@ -207,18 +214,26 @@ public final class PusMdbTelemetry {
                 .findFirst().orElse(null);
     }
 
-    private static boolean collectCriteria(MatchCriteria criteria, List<Criterion> found) {
+    /**
+     * Collects the conjunctive criteria into {@code found} and each ORed group into {@code alternatives}, to be
+     * checked once the selector values are known. Returns false for a criterion that cannot be evaluated.
+     */
+    private static boolean collectCriteria(MatchCriteria criteria, List<Criterion> found,
+            List<ORedConditions> alternatives) {
         if (criteria == null) {
             return true;
         } else if (criteria instanceof ANDedConditions and) {
             boolean supported = true;
             for (var part : and.getExpressionList()) {
-                supported &= collectCriteria(part, found);
+                supported &= collectCriteria(part, found, alternatives);
             }
             return supported;
+        } else if (criteria instanceof ORedConditions or) {
+            alternatives.add(or);
+            return true;
         } else if (criteria instanceof ComparisonList list) {
             for (var comparison : list.getComparisonList()) {
-                collectCriteria(comparison, found);
+                collectCriteria(comparison, found, alternatives);
             }
             return true;
         } else if (criteria instanceof Comparison comparison) {
@@ -229,6 +244,34 @@ public final class PusMdbTelemetry {
             return true;
         }
         return false;
+    }
+
+    /** Whether the selector values satisfy {@code criteria}, an ORed group or any criterion inside one. */
+    private static boolean satisfies(MatchCriteria criteria, Map<Selector, Integer> values) {
+        if (criteria instanceof ORedConditions or) {
+            for (var branch : or.getExpressionList()) {
+                if (satisfies(branch, values)) {
+                    return true;
+                }
+            }
+            return false;
+        }
+        var criteriaInBranch = new ArrayList<Criterion>();
+        var nestedAlternatives = new ArrayList<ORedConditions>();
+        if (!collectCriteria(criteria, criteriaInBranch, nestedAlternatives)) {
+            return false;
+        }
+        for (var criterion : criteriaInBranch) {
+            if (!criterion.matches(values)) {
+                return false;
+            }
+        }
+        for (var alternative : nestedAlternatives) {
+            if (!satisfies(alternative, values)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private enum Selector {
@@ -279,7 +322,11 @@ public final class PusMdbTelemetry {
             }
         }
 
-        boolean matches(int actual) {
+        boolean matches(Map<Selector, Integer> values) {
+            Integer actual = values.get(selector);
+            if (actual == null) {
+                return false;
+            }
             long expected = value();
             return switch (operator) {
             case EQUALITY -> actual == expected;

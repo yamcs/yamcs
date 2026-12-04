@@ -35,6 +35,7 @@ import org.yamcs.simulator.pus.PusTimeEncoding;
 import org.yamcs.simulator.pus.PusTimeEncoding.Epoch;
 import org.yamcs.simulator.UdpTcFrameLink.TcEncoding;
 import org.yamcs.utils.TimeEncoding;
+import org.yaml.snakeyaml.DumperOptions;
 import org.yaml.snakeyaml.Yaml;
 
 import com.beust.jcommander.JCommander;
@@ -107,11 +108,22 @@ public class SimulatorCommander extends ProcessRunner {
         pusSpec.addOption("embeddedTcCrc", OptionType.BOOLEAN);
         pusSpec.addOption("pus22WrapperCrc", OptionType.BOOLEAN);
 
+        // Same loader tree an instance accepts under its own `mdb:` key
+        Spec mdbLoaderSpec = new Spec();
+        mdbLoaderSpec.addOption("type", OptionType.STRING).withRequired(true);
+        mdbLoaderSpec.addOption("spec", OptionType.STRING);
+        mdbLoaderSpec.addOption("writable", OptionType.BOOLEAN);
+        mdbLoaderSpec.addOption("args", OptionType.MAP).withSpec(Spec.ANY);
+        mdbLoaderSpec.addOption("subLoaders", OptionType.LIST).withElementType(OptionType.MAP)
+                .withSpec(mdbLoaderSpec);
+
         Spec telemetrySpec = new Spec();
-        telemetrySpec.addOption("mdbFile", OptionType.STRING);
-        telemetrySpec.addOption("mdbFiles", OptionType.LIST).withElementType(OptionType.STRING);
-        telemetrySpec.requireOneOf("mdbFile", "mdbFiles");
-        telemetrySpec.mutuallyExclusive("mdbFile", "mdbFiles");
+        // Name of a loader tree in etc/mdb.yaml, like an instance's `mdbSpec`
+        telemetrySpec.addOption("mdbSpec", OptionType.STRING);
+        // Inline loader tree, like an instance's `mdb` list
+        telemetrySpec.addOption("mdb", OptionType.LIST).withElementType(OptionType.MAP).withSpec(mdbLoaderSpec);
+        telemetrySpec.requireOneOf("mdbSpec", "mdb");
+        telemetrySpec.mutuallyExclusive("mdbSpec", "mdb");
         telemetrySpec.addOption("housekeepingPeriodMillis", OptionType.INTEGER);
         telemetrySpec.addOption("eventPeriodMillis", OptionType.INTEGER);
         pusSpec.addOption("telemetry", OptionType.MAP).withSpec(telemetrySpec);
@@ -244,14 +256,7 @@ public class SimulatorCommander extends ProcessRunner {
                     "--pus-embedded-tc-crc", Boolean.toString(pusArgs.getBoolean("embeddedTcCrc", tcCrc))));
             if (pusArgs.containsKey("telemetry")) {
                 YConfiguration telemetry = pusArgs.getConfig("telemetry");
-                List<String> files = telemetry.containsKey("mdbFiles") ? telemetry.getList("mdbFiles")
-                        : List.of(telemetry.getString("mdbFile"));
-                if (files.isEmpty()) {
-                    throw new InitException("pus.telemetry.mdbFiles must contain at least one XTCE file");
-                }
-                for (String file : files) {
-                    cmdl.addAll(List.of("--pus-telemetry-mdb", file));
-                }
+                cmdl.addAll(List.of("--pus-telemetry-mdb-loaders", encodeMdbLoaders(telemetryMdbLoaders(telemetry))));
                 cmdl.addAll(List.of(
                         "--pus-housekeeping-period", Integer.toString(telemetry.getInt("housekeepingPeriodMillis",
                                 defaultOptions.pusHousekeepingPeriod)),
@@ -382,6 +387,57 @@ public class SimulatorCommander extends ProcessRunner {
         };
     }
 
+    /**
+     * Loader tree for {@code pus.telemetry}: the inline {@code mdb} list, or the {@code mdbSpec} entry of
+     * {@code etc/mdb.yaml}. Resolved here because the simulator process has no Yamcs configuration directory.
+     */
+    private static List<Object> telemetryMdbLoaders(YConfiguration telemetry) throws InitException {
+        List<Object> loaders;
+        String source;
+        if (telemetry.containsKey("mdb")) {
+            loaders = telemetry.getList("mdb");
+            source = "pus.telemetry.mdb";
+        } else {
+            String name = telemetry.getString("mdbSpec");
+            source = "pus.telemetry.mdbSpec '" + name + "'";
+            try {
+                YConfiguration mdbConfig = YConfiguration.getConfiguration("mdb");
+                if (!mdbConfig.containsKey(name)) {
+                    throw new InitException(source + " is not defined in mdb.yaml");
+                }
+                loaders = mdbConfig.getList(name);
+            } catch (ConfigurationException e) {
+                throw new InitException("Cannot resolve " + source + ": " + e.getMessage(), e);
+            }
+        }
+        if (loaders.isEmpty()) {
+            throw new InitException(source + " must contain at least one MDB loader");
+        }
+        return loaders;
+    }
+
+    /** Single-line YAML, so the loader tree travels as one command-line argument. */
+    public static String encodeMdbLoaders(List<Object> loaders) {
+        DumperOptions options = new DumperOptions();
+        options.setDefaultFlowStyle(DumperOptions.FlowStyle.FLOW);
+        options.setWidth(Integer.MAX_VALUE);
+        return new Yaml(options).dump(loaders).strip();
+    }
+
+    @SuppressWarnings("unchecked")
+    public static List<YConfiguration> decodeMdbLoaders(String encoded) {
+        Object loaders = new Yaml().load(encoded);
+        if (!(loaders instanceof List<?> list) || list.isEmpty()) {
+            throw new ConfigurationException("--pus-telemetry-mdb-loaders must be a non-empty list of MDB loaders");
+        }
+        return list.stream().map(loader -> {
+            if (!(loader instanceof Map<?, ?> map)) {
+                throw new ConfigurationException("Each MDB loader must be a map, got: " + loader);
+            }
+            return YConfiguration.wrap((Map<String, Object>) map);
+        }).toList();
+    }
+
     private static void addPus11IdOptions(List<String> args, YConfiguration schedule, String key, String option) {
         if (schedule.containsKey(key)) {
             YConfiguration id = schedule.getConfig(key);
@@ -435,11 +491,13 @@ public class SimulatorCommander extends ProcessRunner {
                     runtimeOptions.pus11SubScheduleBytes, runtimeOptions.pus11SubScheduleDefault,
                     runtimeOptions.pus11GroupBytes, runtimeOptions.pus11GroupDefault);
             pktFactory = TcPacketFactory.pusPacketFactory(packetConfig);
-            var telemetryMdbFiles = runtimeOptions.pusTelemetryMdbFiles;
+            var telemetryMdbLoaders = runtimeOptions.pusTelemetryMdbLoaders;
+            PusMdbTelemetry telemetry = telemetryMdbLoaders == null ? null
+                    : PusMdbTelemetry.load(decodeMdbLoaders(telemetryMdbLoaders));
             PusSimulator pus = new PusSimulator(dataDir, timeEncoding, storageTime, packetConfig, scheduleConfig,
-                    telemetryMdbFiles.isEmpty());
-            if (!telemetryMdbFiles.isEmpty()) {
-                pus.configureMdbTelemetry(PusMdbTelemetry.load(telemetryMdbFiles),
+                    telemetry == null);
+            if (telemetry != null) {
+                pus.configureMdbTelemetry(telemetry,
                         runtimeOptions.pusHousekeepingPeriod, runtimeOptions.pusEventPeriod);
             }
             simulator = pus;

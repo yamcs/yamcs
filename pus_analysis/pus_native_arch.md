@@ -35,7 +35,7 @@ top level, inside a scheduling wrapper or inside an annotated embedded argument.
 change requires a corresponding XTCE layout. The PUS ID defaults fill omitted command options;
 the simulator reads the resulting IDs on the wire.
 
-Point the simulator's `pus.telemetry.mdbFiles` setting at the same XTCE files Yamcs loads.
+Point the simulator's `pus.telemetry.mdbSpec` setting at the same `etc/mdb.yaml` entry Yamcs loads.
 The simulator derives ST[03] report layouts and ST[05] event layouts from those files, including
 the originating APID and structure or event ID. `housekeepingPeriodMillis` staggers successive
 reports and `eventPeriodMillis` sets the event cadence. The simulator generates synthetic

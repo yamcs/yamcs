@@ -95,9 +95,9 @@ a nested value structure; they are not required for the ordinary repeated-contai
 
 ## Flight MDB telemetry
 
-Set `pus.telemetry.mdbFiles` to list the XTCE files the simulator should load together.
-Use the same XTCE inputs as the Yamcs instance's `mdb` configuration. For a single
-file, `pus.telemetry.mdbFile` is also supported. Configure one of these two settings.
+Configure the simulator's MDB the same way as the Yamcs instance's: set `pus.telemetry.mdbSpec`
+to the name of a loader tree in `etc/mdb.yaml`, or give the tree inline as `pus.telemetry.mdb`
+(a list of loaders with optional `subLoaders`). Configure exactly one of the two.
 The pacing options are `housekeepingPeriodMillis` and `eventPeriodMillis`.
 
 The simulator registers the fixed-size
