@@ -1,5 +1,6 @@
 package org.yamcs.mdb;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import org.slf4j.Logger;
@@ -7,6 +8,7 @@ import org.slf4j.LoggerFactory;
 import org.yamcs.parameter.AggregateValue;
 import org.yamcs.parameter.ArrayValue;
 import org.yamcs.parameter.ContainerParameterValue;
+import org.yamcs.parameter.ContainerParameterValue.MemberLocation;
 import org.yamcs.parameter.Value;
 import org.yamcs.utils.BitBuffer;
 import org.yamcs.xtce.AggregateDataType;
@@ -100,13 +102,15 @@ public class SequenceEntryProcessor {
         ContainerParameterValue pv = new ContainerParameterValue(param,
                 pcontext.buffer.offset(), pcontext.buffer.getPosition());
         int startPosition = pcontext.buffer.getPosition();
-        Value rv = extract(ptype);
+        var locations = newMemberLocations();
+        Value rv = extract(ptype, "", locations);
         if (rv == null) {
             pv.setInvalid();
         } else {
             pv.setRawValue(rv);
         }
         pv.setBitSize(pcontext.buffer.getPosition() - startPosition);
+        pv.setMemberLocations(locations);
         pcontext.proccessorData.parameterTypeProcessor.calibrate(result, pv);
 
         pv.setAcquisitionTime(result.acquisitionTime);
@@ -130,12 +134,14 @@ public class SequenceEntryProcessor {
         }
         int offset = pcontext.buffer.getPosition();
         var aptype = (ArrayParameterType) pe.getParameter().getParameterType();
-        ArrayValue rv = extractArray(aptype, size);
+        var locations = newMemberLocations();
+        ArrayValue rv = extractArray(aptype, size, "", locations);
 
         ContainerParameterValue pv = new ContainerParameterValue(pe.getParameter(),
                 pcontext.buffer.offset(), offset);
         pv.setRawValue(rv);
         pv.setBitSize(pcontext.buffer.getPosition() - offset);
+        pv.setMemberLocations(locations);
         if (rv.isEmpty()) {
             var engValueType = aptype.getElementType().getValueType();
             if (rv.getElementType() == engValueType) {
@@ -155,7 +161,8 @@ public class SequenceEntryProcessor {
         pcontext.result.addTmParam(pv);
     }
 
-    private ArrayValue extractArray(ArrayParameterType aptype, List<IntegerValue> size) {
+    private ArrayValue extractArray(ArrayParameterType aptype, List<IntegerValue> size, String path,
+            List<MemberLocation> locations) {
         int[] isize = new int[size.size()];
         int max = pcontext.options.getMaxArraySize();
         ParameterType elementType = (ParameterType) aptype.getElementType();
@@ -195,12 +202,12 @@ public class SequenceEntryProcessor {
             throw new XtceProcessingException("Resulted size of the array " + aptype.getName()
                     + " exceeds the max allowed: " + ts + " > " + max);
         }
-        Value rv0 = extract(elementType);
+        Value rv0 = extractElement(elementType, path, 0, locations);
 
         ArrayValue rv = new ArrayValue(isize, rv0.getType());
         rv.setElementValue(0, rv0);
         for (int i = 1; i < ts; i++) {
-            rv0 = extract(elementType);
+            rv0 = extractElement(elementType, path, i, locations);
             rv.setElementValue(i, rv0);
         }
         return rv;
@@ -234,20 +241,51 @@ public class SequenceEntryProcessor {
         }
     }
 
-    private Value extract(ParameterType ptype) {
+    private List<MemberLocation> newMemberLocations() {
+        return pcontext.options.isRecordMemberLocations() ? new ArrayList<>() : null;
+    }
+
+    private Value extractElement(ParameterType ptype, String arrayPath, int index, List<MemberLocation> locations) {
+        if (locations == null) {
+            return extract(ptype, null, null);
+        }
+        return extractAndRecord(ptype, arrayPath + "[" + index + "]", locations);
+    }
+
+    private Value extractMember(ParameterType ptype, String aggregatePath, String name,
+            List<MemberLocation> locations) {
+        if (locations == null) {
+            return extract(ptype, null, null);
+        }
+        return extractAndRecord(ptype, aggregatePath + "." + name, locations);
+    }
+
+    private Value extractAndRecord(ParameterType ptype, String path, List<MemberLocation> locations) {
+        int idx = locations.size();
+        int start = absoluteBitPosition();
+        var v = extract(ptype, path, locations);
+        locations.add(idx, new MemberLocation(path, start, absoluteBitPosition() - start));
+        return v;
+    }
+
+    private int absoluteBitPosition() {
+        return pcontext.buffer.offset() * 8 + pcontext.buffer.getPosition();
+    }
+
+    private Value extract(ParameterType ptype, String path, List<MemberLocation> locations) {
         if (ptype instanceof BaseDataType) {
             return extractBaseDataType((BaseDataType) ptype);
         } else if (ptype instanceof AggregateDataType) {
-            return extractAggregateDataType((AggregateDataType) ptype);
+            return extractAggregateDataType((AggregateDataType) ptype, path, locations);
         } else if (ptype instanceof ArrayParameterType) {
             ArrayParameterType aptype = (ArrayParameterType) ptype;
-            return extractArray(aptype, aptype.getSize());
+            return extractArray(aptype, aptype.getSize(), path, locations);
         } else {
             throw new IllegalStateException("Unknonwn parameter type " + ptype.getClass());
         }
     }
 
-    private Value extractAggregateDataType(AggregateDataType ptype) {
+    private Value extractAggregateDataType(AggregateDataType ptype, String path, List<MemberLocation> locations) {
         AggregateValue result = new AggregateValue(ptype.getMemberNames());
 
         for (Member m : ptype.getMemberList()) {
@@ -257,7 +295,7 @@ public class SequenceEntryProcessor {
                         + ptype.getName() + "/" + m.getName() + " without a type");
             }
 
-            Value v = extract(mptype);
+            Value v = extractMember(mptype, path, m.getName(), locations);
             result.setMemberValue(m.getName(), v);
         }
         return result;

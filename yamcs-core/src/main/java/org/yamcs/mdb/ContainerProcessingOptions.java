@@ -29,6 +29,12 @@ public class ContainerProcessingOptions {
 
     int maxArraySize = 10000;
 
+    /**
+     * If set to true, the bit locations of aggregate members and array elements are recorded in the resulting
+     * {@link org.yamcs.parameter.ContainerParameterValue}s.
+     */
+    boolean recordMemberLocations = false;
+
     public ContainerProcessingOptions(YConfiguration config) {
         if (config != null) {
             ignoreOutOfContainerEntries = config.getBoolean("ignoreOutOfContainerEntries", false);
@@ -79,5 +85,13 @@ public class ContainerProcessingOptions {
 
     public int getMaxArraySize() {
         return maxArraySize;
+    }
+
+    public boolean isRecordMemberLocations() {
+        return recordMemberLocations;
+    }
+
+    public void setRecordMemberLocations(boolean recordMemberLocations) {
+        this.recordMemberLocations = recordMemberLocations;
     }
 }

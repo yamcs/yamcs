@@ -43,6 +43,7 @@ import org.yamcs.protobuf.ExportPacketRequest;
 import org.yamcs.protobuf.ExportPacketsRequest;
 import org.yamcs.protobuf.ExtractPacketRequest;
 import org.yamcs.protobuf.ExtractPacketResponse;
+import org.yamcs.protobuf.ExtractedMemberLocation;
 import org.yamcs.protobuf.ExtractedParameterValue;
 import org.yamcs.protobuf.GetPacketRequest;
 import org.yamcs.protobuf.ListPacketNamesRequest;
@@ -412,6 +413,7 @@ public class PacketsApi extends AbstractPacketsApi<Context> {
 
                     var extractor = new XtceTmExtractor(mdb, pdata);
                     extractor.getOptions().setIgnoreOutOfContainerEntries(true);
+                    extractor.getOptions().setRecordMemberLocations(true);
                     extractor.provideAll();
 
                     var bytes = packet.getPacket().toByteArray();
@@ -434,6 +436,12 @@ public class PacketsApi extends AbstractPacketsApi<Context> {
                             }
                             if (containedPval.getEngValue() != null) {
                                 pvalb.setEngValue(ValueUtility.toGbp(containedPval.getEngValue()));
+                            }
+                            for (var memberLocation : containedPval.getMemberLocations()) {
+                                pvalb.addMemberLocations(ExtractedMemberLocation.newBuilder()
+                                        .setPath(memberLocation.path())
+                                        .setLocation(memberLocation.location())
+                                        .setSize(memberLocation.size()));
                             }
                             responseb.addParameterValues(pvalb);
                         }

@@ -260,6 +260,24 @@ message ExtractedParameterValue {
 
   // Engineering value
   optional Value engValue = 6;
+
+  // Locations of aggregate members and array elements, recursively.
+  // Only present for aggregate or array parameters.
+  repeated ExtractedMemberLocation memberLocations = 7;
+}
+
+// Location of an aggregate member or array element within a packet
+message ExtractedMemberLocation {
+
+  // Path of the member relative to the parameter, for example
+  // `.a[2].b`.
+  optional string path = 1;
+
+  // Absolute location in bits, within the full packet
+  optional int32 location = 2;
+
+  // Bit length
+  optional int32 size = 3;
 }
 
 message ExportPacketRequest {
