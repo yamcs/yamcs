@@ -7,6 +7,7 @@ import {
   BitRange,
   Container,
   ExtractPacketResponse,
+  ExtractedMemberLocation,
   ExtractedParameter,
   Packet,
   Parameter,
@@ -57,6 +58,8 @@ export interface ArrayParameterNode extends INode {
 
 export interface SimpleValueNode extends INode {
   type: 'SIMPLE_VALUE';
+  location?: number;
+  size?: number;
   parameter: Parameter;
   name: string;
   offset: string;
@@ -66,6 +69,8 @@ export interface SimpleValueNode extends INode {
 
 export interface ArrayValueNode extends INode {
   type: 'ARRAY_VALUE';
+  location?: number;
+  size?: number;
   parameter: Parameter;
   name: string;
   offset: string;
@@ -75,6 +80,8 @@ export interface ArrayValueNode extends INode {
 
 export interface AggregateValueNode extends INode {
   type: 'AGGREGATE_VALUE';
+  location?: number;
+  size?: number;
   parameter: Parameter;
   name: string;
   offset: string;
@@ -202,6 +209,10 @@ export class PacketComponent extends BaseComponent implements OnInit {
     nodes: Node[],
   ) {
     const { parameter, location, rawValue, engValue, size } = pval;
+    const memberLocations = new Map<string, ExtractedMemberLocation>();
+    for (const memberLocation of pval.memberLocations || []) {
+      memberLocations.set(memberLocation.path, memberLocation);
+    }
     if (parameter.type?.engType.endsWith('[]')) {
       const arrayNode: Node = {
         type: 'ARRAY_PARAMETER',
@@ -230,6 +241,7 @@ export class PacketComponent extends BaseComponent implements OnInit {
           1,
           rawValues[i],
           engValues[i],
+          memberLocations,
           nodes,
         );
       }
@@ -261,6 +273,7 @@ export class PacketComponent extends BaseComponent implements OnInit {
           1,
           rawAggregateValue.value[i],
           engAggregateValue.value[i],
+          memberLocations,
           nodes,
         );
       }
@@ -288,8 +301,10 @@ export class PacketComponent extends BaseComponent implements OnInit {
     depth: number,
     rawValue: Value,
     engValue: Value,
+    memberLocations: Map<string, ExtractedMemberLocation>,
     nodes: Node[],
   ) {
+    const { location, size } = memberLocations.get(offset) ?? {};
     if (parameterType.engType.endsWith('[]')) {
       const node: ArrayValueNode = {
         type: 'ARRAY_VALUE',
@@ -299,6 +314,8 @@ export class PacketComponent extends BaseComponent implements OnInit {
         parameterType,
         name,
         offset,
+        location,
+        size,
         rawValue,
         engValue,
         depth,
@@ -318,6 +335,7 @@ export class PacketComponent extends BaseComponent implements OnInit {
           depth + 1,
           rawValues[i],
           engValues[i],
+          memberLocations,
           nodes,
         );
       }
@@ -330,6 +348,8 @@ export class PacketComponent extends BaseComponent implements OnInit {
         parameterType,
         name,
         offset,
+        location,
+        size,
         rawValue,
         engValue,
         depth,
@@ -351,6 +371,7 @@ export class PacketComponent extends BaseComponent implements OnInit {
           depth + 1,
           rawAggregateValue.value[i],
           engAggregateValue.value[i],
+          memberLocations,
           nodes,
         );
       }
@@ -363,6 +384,8 @@ export class PacketComponent extends BaseComponent implements OnInit {
         parameterType,
         name,
         offset,
+        location,
+        size,
         rawValue,
         engValue,
         depth,
@@ -379,12 +402,18 @@ export class PacketComponent extends BaseComponent implements OnInit {
     this._hex = _hex;
   }
 
+  hasBitRange(
+    node: Node,
+  ): node is Exclude<Node, ContainerNode> & { location: number; size: number } {
+    return (
+      node.type !== 'CONTAINER' &&
+      node.location !== undefined &&
+      node.size !== undefined
+    );
+  }
+
   highlightBitRange(node: Node) {
-    if (
-      node.type === 'SIMPLE_PARAMETER' ||
-      node.type === 'AGGREGATE_PARAMETER' ||
-      node.type === 'ARRAY_PARAMETER'
-    ) {
+    if (this.hasBitRange(node)) {
       this.hex?.setHighlight(new BitRange(node.location, node.size));
     }
   }
@@ -394,11 +423,7 @@ export class PacketComponent extends BaseComponent implements OnInit {
   }
 
   selectBitRange(node: Node) {
-    if (
-      node.type === 'SIMPLE_PARAMETER' ||
-      node.type === 'AGGREGATE_PARAMETER' ||
-      node.type === 'ARRAY_PARAMETER'
-    ) {
+    if (this.hasBitRange(node)) {
       this.hex?.setSelection(new BitRange(node.location, node.size));
     }
   }

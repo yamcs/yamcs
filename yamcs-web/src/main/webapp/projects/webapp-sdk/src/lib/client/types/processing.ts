@@ -42,6 +42,13 @@ export interface ExtractedParameter {
   size: number;
   rawValue: Value;
   engValue: Value;
+  memberLocations?: ExtractedMemberLocation[];
+}
+
+export interface ExtractedMemberLocation {
+  path: string;
+  location: number;
+  size: number;
 }
 
 export interface TmStatistics {
