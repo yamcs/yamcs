@@ -259,7 +259,15 @@ public class PusEventDecoder extends AbstractYamcsService {
 
             var eventIdValue = params.getFirstInserted(eventIdParameter);
             if (eventIdValue == null) {
-                log.warn("Did not find {} in packet extraction", eventIdParameter.getQualifiedName());
+                // A mission database may keep each on-board computer in a space system of its own,
+                // each with its own event ID parameter and its own decoder. A packet that matched
+                // no container of this decoder's space system belongs to another decoder.
+                String ownSpaceSystem = eventIdParameter.getSubsystemName() + "/";
+                boolean own = cpr.getContainerResult().stream()
+                        .anyMatch(r -> r.getContainer().getQualifiedName().startsWith(ownSpaceSystem));
+                if (own) {
+                    log.warn("Did not find {} in packet extraction", eventIdParameter.getQualifiedName());
+                }
                 return;
             }
             String eventId = eventIdToString(eventIdValue.getEngValue());
