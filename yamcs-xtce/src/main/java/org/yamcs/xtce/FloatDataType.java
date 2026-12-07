@@ -99,6 +99,14 @@ public abstract class FloatDataType extends NumericDataType {
     }
 
     @Override
+    public String toString(Object o) {
+        if (sizeInBits <= 32 && o instanceof Number n) {
+            return Float.toString(n.floatValue());
+        }
+        return super.toString(o);
+    }
+
+    @Override
     public Type getValueType() {
         return (sizeInBits <= 32) ? Type.FLOAT : Type.DOUBLE;
     }

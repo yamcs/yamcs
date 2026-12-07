@@ -2,6 +2,7 @@ import {
   AfterViewInit,
   Component,
   computed,
+  DestroyRef,
   inject,
   input,
   signal,
@@ -21,8 +22,8 @@ import { YaCollapseSidebar } from './collapse-sidebar.component';
     '[class.hover]': 'hover()',
     '[class.no-transition]': '!pageLoaded()',
     '[class.over]': 'over()',
-    '(mouseenter)': 'hover.set(true)',
-    '(mouseleave)': 'hover.set(false)',
+    '(mouseenter)': 'onMouseEnter()',
+    '(mouseleave)': 'onMouseLeave()',
     '(click)': 'onClick($event)',
   },
   imports: [YaCollapseSidebar],
@@ -43,6 +44,20 @@ export class YaSidenav implements AfterViewInit {
   pageLoaded = signal(false);
   hover = signal(false);
 
+  /**
+   * Hover intent: only open when the pointer rests on the sidebar, so that
+   * passing over the edge does not cover the content.
+   */
+  private readonly openDelay = 150;
+
+  /**
+   * Grace period before closing, so that briefly overshooting the edge
+   * does not snap the sidebar shut.
+   */
+  private readonly closeDelay = 300;
+
+  private hoverTimer?: number;
+
   // In 'over' mode, the main content does not shift, the
   // sidenav is still considered 'mini', but renders in-full
   // over the content.
@@ -56,6 +71,39 @@ export class YaSidenav implements AfterViewInit {
     private prefs: Preferences,
   ) {
     this.config = configService.getConfig();
+    inject(DestroyRef).onDestroy(() => this.clearHoverTimer());
+  }
+
+  onMouseEnter() {
+    this.clearHoverTimer();
+    if (!this.hover()) {
+      this.hoverTimer = window.setTimeout(
+        () => this.hover.set(true),
+        this.openDelay,
+      );
+    }
+  }
+
+  onMouseLeave() {
+    this.clearHoverTimer();
+    if (this.hover()) {
+      this.hoverTimer = window.setTimeout(
+        () => this.hover.set(false),
+        this.closeDelay,
+      );
+    }
+  }
+
+  private closeNow() {
+    this.clearHoverTimer();
+    this.hover.set(false);
+  }
+
+  private clearHoverTimer() {
+    if (this.hoverTimer !== undefined) {
+      clearTimeout(this.hoverTimer);
+      this.hoverTimer = undefined;
+    }
   }
 
   ngAfterViewInit(): void {
@@ -67,7 +115,7 @@ export class YaSidenav implements AfterViewInit {
     const collapsed = !this.collapsed();
     this.prefs.setBoolean('sidenav.collapsed', collapsed);
     if (collapsed) {
-      this.hover.set(false); // Close sidebar even if hovered
+      this.closeNow(); // Close sidebar even if hovered
     }
   }
 
@@ -79,7 +127,7 @@ export class YaSidenav implements AfterViewInit {
     // If an item is clicked, close sidebar even if hovered
     if ((event.target as HTMLElement).closest('ya-sidenav-item')) {
       if (this.collapsed()) {
-        this.hover.set(false);
+        this.closeNow();
       }
     }
   }

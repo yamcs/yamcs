@@ -8,6 +8,7 @@ Role1:
     - ControlArchiving
     - ControlCommandQueue
     - ControlProcessor
+    - ControlTimeline
     - GetMissionDatabase
     - WriteEvents
 

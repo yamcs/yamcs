@@ -163,9 +163,10 @@ public class FileTransferApi extends AbstractFileTransferApi<Context> {
         }
 
         String objectName = request.getObjectName();
-        BucketsApi.checkReadObjectPrivilege(bucket, objectName, ctx.user);
 
         if (request.getDirection() == TransferDirection.UPLOAD) {
+            BucketsApi.checkReadObjectPrivilege(bucket, objectName, ctx.user);
+
             TransferOptions transferOptions = new TransferOptions();
             transferOptions.setOverwrite(true);
             transferOptions.setCreatePath(true);
@@ -203,12 +204,19 @@ public class FileTransferApi extends AbstractFileTransferApi<Context> {
                 throw new InternalServerErrorException("Error when retrieving object: " + e.getMessage());
             }
         } else if (request.getDirection() == TransferDirection.DOWNLOAD) {
+            String sourcePath = request.getRemotePath();
+            String targetName = objectName;
+            if (targetName.isBlank()) {
+                String[] splitPath = sourcePath.split("[\\\\/]");
+                targetName = splitPath[splitPath.length - 1];
+            }
+            BucketsApi.checkManageObjectPrivilege(bucket, targetName, ctx.user);
+
             TransferOptions transferOptions = new TransferOptions();
             transferOptions.setOverwrite(true);
             transferOptions.setCreatePath(true);
             transferOptions.putExtraOptions(GpbWellKnownHelper.toJava(request.getOptions()));
 
-            String sourcePath = request.getRemotePath();
             String source = request.hasSource() ? request.getSource() : null;
             String destination = request.hasDestination() ? request.getDestination() : null;
 
@@ -463,9 +471,13 @@ public class FileTransferApi extends AbstractFileTransferApi<Context> {
         TransferInfo.Builder tib = TransferInfo.newBuilder()
                 .setId(transfer.getId())
                 .setState(transfer.getTransferState())
-                .setDirection(transfer.getDirection())
                 .setSizeTransferred(transfer.getTransferredSize())
                 .setReliable(transfer.isReliable());
+
+        // may be null for incomplete records retrieved from the archive
+        if (transfer.getDirection() != null) {
+            tib.setDirection(transfer.getDirection());
+        }
 
         if (transfer.getTotalSize() >= 0) {
             tib.setTotalSize(transfer.getTotalSize());

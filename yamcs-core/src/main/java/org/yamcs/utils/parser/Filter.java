@@ -23,6 +23,32 @@ public abstract class Filter<T> {
     public Filter(String queryString) {
         this.queryString = queryString;
         parser = new FilterParser<>(new StringReader(queryString));
+
+        // Report columns as character offsets (JavaCC defaults to 8 columns per tab)
+        parser.jj_input_stream.setTabSize(1);
+    }
+
+    /**
+     * Returns the last token of the query that is not whitespace, or null if there is none (or if the query cannot be
+     * tokenized).
+     */
+    public static Token findLastSignificantToken(String query) {
+        var stream = new SimpleCharStream(new StringReader(query));
+        stream.setTabSize(1);
+        var tokenManager = new FilterParserTokenManager(stream);
+        Token last = null;
+        try {
+            var token = tokenManager.getNextToken();
+            while (token.kind != FilterParserConstants.EOF) {
+                if (token.kind != FilterParserConstants.WS) {
+                    last = token;
+                }
+                token = tokenManager.getNextToken();
+            }
+        } catch (TokenMgrError e) {
+            return null;
+        }
+        return last;
     }
 
     public void parse() throws ParseException {

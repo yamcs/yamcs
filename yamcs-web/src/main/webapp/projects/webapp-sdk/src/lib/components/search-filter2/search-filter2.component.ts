@@ -87,6 +87,12 @@ export class YaSearchFilter2 implements ControlValueAccessor, OnDestroy {
    */
   private value: string;
 
+  /**
+   * Last value emitted via typedValue, i.e. the last value
+   * that a parent may have requested a parse for.
+   */
+  private lastTypedValue: string | undefined;
+
   public onelineFilterInput = viewChild<YaFilterInput>('oneline');
 
   // Keep this a subject, not a signal.
@@ -113,7 +119,8 @@ export class YaSearchFilter2 implements ControlValueAccessor, OnDestroy {
     const delayedFormSubscription = this.formControl.valueChanges
       .pipe(debounceTime(this.debounceTime()))
       .subscribe((value) => {
-        this.typedValue.emit(value || '');
+        this.lastTypedValue = value || '';
+        this.typedValue.emit(this.lastTypedValue);
       });
     this.subscriptions.push(delayedFormSubscription);
   }
@@ -125,12 +132,41 @@ export class YaSearchFilter2 implements ControlValueAccessor, OnDestroy {
     return this.formControl.value;
   }
 
-  addErrorMark(message: string, context: FilterErrorMark) {
+  /**
+   * Shows a parse error. If provided, `filter` is the text that was
+   * parsed, and the error is ignored when it no longer matches.
+   */
+  addErrorMark(message: string, context: FilterErrorMark, filter?: string) {
+    if (this.isParseResultStale(filter)) {
+      return;
+    }
     this.errorState$.next({ message, context });
   }
 
-  clearErrorMark() {
+  /**
+   * Clears a parse error. If provided, `filter` is the text that was
+   * parsed, and the request is ignored when it no longer matches.
+   */
+  clearErrorMark(filter?: string) {
+    if (this.isParseResultStale(filter)) {
+      return;
+    }
     this.errorState$.next(null);
+  }
+
+  /**
+   * True if a parse result relates to older text. A fresh result will
+   * follow once the current value is emitted via typedValue.
+   *
+   * Without the parsed filter (older servers), this falls back to checking
+   * whether the text was edited after the last typedValue emission.
+   */
+  private isParseResultStale(filter?: string) {
+    const current = this.formControl.value || '';
+    if (filter !== undefined) {
+      return filter !== current;
+    }
+    return this.lastTypedValue !== undefined && this.lastTypedValue !== current;
   }
 
   getValue() {

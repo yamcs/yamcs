@@ -1,3 +1,16 @@
+Version 5.14.2 released 30-Nov-2026
+- CFDP transfers are now persisted across restarts (`persistTransfers`, enabled by default). Incoming and outgoing files are stored in a per-service transfer directory (`transferDir`) instead of in memory; an uploaded object is copied when the transfer starts, so later changes to the bucket object do not affect the transfer.
+- Activities: new Trigger Service, which starts activities automatically on alarm notifications or on parameter conditions; triggers and their firings are shown in the web UI
+- PUS: new PusParameterManager for setting onboard parameters with ST[20] (TC[20,3]), optionally followed by a TC[20,1] report request 
+- Added CCSDS Day Segmented (CDS) time encoder and decoder
+- XTCE: support XInclude to include external files
+- Scheduled timeline activities now run as the user who last saved them instead of the System user. Saving an auto-start activity with an activity definition additionally requires the `ControlActivities` privilege. Items saved before this release have no owner and keep running as System.
+- The `impersonateCaller` option of script activities is deprecated. Setting it to false gives scripts an API key of the System user; in a future version scripts will always receive an API key of the user that runs the activity.
+- Various other small tweaks and fixes
+- Fix vulnerabilities:
+    - GHSA-925c-22rw-xf45 Run scheduled timeline activities as their owner instead of the System user
+    - GHSA-352w-63q8-3mf4 Require write access to the target object of a file transfer download
+
 Version 5.14.1-0.5.1.Pixxel released 15-Nov-2026
 * Important changes:
     * The experimental service account functionality has been removed. Existing stored service accounts are kept but can no longer be used.

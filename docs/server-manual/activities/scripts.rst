@@ -19,7 +19,6 @@ Script activity options are configured in the instance configuration file :file:
     activities:
       scriptExecution:
         searchPath: etc/scripts
-        impersonateCaller: false
         fileAssociations:
           py: python3 -u
 
@@ -62,11 +61,13 @@ fileAssociations (map)
       The ``-u`` flag added to the ``python`` command forces Python to run in **unbuffered mode**. This affects how Python handles output streams, allowing Yamcs to capture output in realtime instead of needing to wait until the buffer is full.
 
 impersonateCaller (boolean)
-  Scripts receive a transient API key via an environment variable. By default this API key uses the built-in ``System`` user, which provides unrestricted access.
+  Scripts receive a transient API key via an environment variable. By default this API key belongs to the user that runs the activity.
 
-  When this property is enabled, the script receives instead an API key of the user that started the activity.
+  When this property is set to ``false``, the script receives instead an API key of the built-in ``System`` user, which provides unrestricted access. Any user who can start script activities is then able to act as a superuser through the scripts.
 
-  Default: ``false``
+  This option is deprecated. In a future version, scripts will always receive an API key of the user that runs the activity.
+
+  Default: ``true``
 
 
 Activity Options
@@ -116,7 +117,7 @@ If Yamcs requires authentication, another environment variable is set:
 ``YAMCS_API_KEY``
     A randomly generated API key that the script may use to authenticate against Yamcs. Keys are invalidated when the script terminates.
 
-    Clients can use an API key by setting the ``x-api-key`` HTTP header on each request. Yamcs will know how to link this back to the appropriate user, which (depending on configuration) could be the script caller, or a generic ``System`` user.
+    Clients can use an API key by setting the ``x-api-key`` HTTP header on each request. Yamcs will know how to link this back to the appropriate user, which is the user that runs the activity (or the ``System`` user if the deprecated ``impersonateCaller`` option is set to ``false``).
 
 
 Python Scripts

@@ -1,10 +1,8 @@
 package org.yamcs.xtce.xml;
 
-import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileNotFoundException;
 import java.io.IOException;
-import java.io.InputStream;
+import java.nio.file.Path;
+import java.util.Set;
 
 import javax.xml.XMLConstants;
 import javax.xml.namespace.QName;
@@ -23,16 +21,24 @@ public class AbstractStaxReader implements AutoCloseable {
 
     protected final XMLEventReader xmlEventReader;
     protected final String fileName;
-    final InputStream in;
     protected XMLEvent xmlEvent = null;
     
     protected AbstractStaxReader(String fileName) throws IOException, XMLStreamException {
         this.fileName = fileName;
-        in = new FileInputStream(new File(fileName));
-        xmlEventReader = initEventReader(in);
+        xmlEventReader = new XIncludeEventReader(createInputFactory(), fileName);
     }
 
-    private XMLEventReader initEventReader(InputStream in) throws XMLStreamException {
+    /**
+     * Returns the files included (via xi:include) so far
+     */
+    public Set<Path> getIncludedFiles() {
+        return ((XIncludeEventReader) xmlEventReader).getIncludedFiles();
+    }
+
+    /**
+     * Creates an XML input factory configured for reading XTCE files
+     */
+    public static XMLInputFactory createInputFactory() {
         XMLInputFactory factory = XMLInputFactory.newInstance();
         // Merge multiple character data blocks into a single event (e.g. algorithm text)
         factory.setProperty(XMLInputFactory.IS_COALESCING, Boolean.TRUE);
@@ -41,8 +47,9 @@ public class AbstractStaxReader implements AutoCloseable {
         // see https://rules.sonarsource.com/java/RSPEC-2755
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_DTD, "");
         factory.setProperty(XMLConstants.ACCESS_EXTERNAL_SCHEMA, "");
+        factory.setProperty(XMLInputFactory.SUPPORT_DTD, Boolean.FALSE);
 
-        return factory.createXMLEventReader(in);
+        return factory;
     }
 
     /**
@@ -256,6 +263,5 @@ public class AbstractStaxReader implements AutoCloseable {
     @Override
     public void close() throws XMLStreamException, IOException {
         xmlEventReader.close();
-        in.close();
     }
 }

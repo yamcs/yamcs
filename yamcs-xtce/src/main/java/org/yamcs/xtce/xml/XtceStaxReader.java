@@ -4571,8 +4571,10 @@ public class XtceStaxReader extends AbstractStaxReader {
     private void logUnknown() {
         if (xmlEvent.isStartElement()) {
             StartElement element = xmlEvent.asStartElement();
-            log.warn("Skipping unknown tag {} at {}:{}", element.getName().getLocalPart(),
-                    element.getLocation().getLineNumber(), element.getLocation().getColumnNumber());
+            Location location = element.getLocation();
+            log.warn("Skipping unknown tag {} at {}:{}:{}", element.getName().getLocalPart(),
+                    location.getSystemId() != null ? location.getSystemId() : fileName,
+                    location.getLineNumber(), location.getColumnNumber());
         }
     }
 

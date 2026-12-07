@@ -14,6 +14,7 @@ import org.yamcs.cfdp.pdu.CfdpPacket;
 import org.yamcs.simulator.AbstractSimulator;
 import org.yamcs.simulator.cfdp.CfdpCcsdsPacket;
 import org.yamcs.simulator.cfdp.CfdpReceiver;
+import org.yamcs.simulator.cfdp.CfdpSender;
 import org.yamcs.simulator.DHSHandler;
 import org.yamcs.simulator.EpsLvpduHandler;
 import org.yamcs.simulator.FlightDataHandler;
@@ -41,7 +42,7 @@ import org.yamcs.simulator.UdpTmFrameLink;
  * <li>ST[15] - on-board storage and retrieval - storage, selection, copy and retrieval, see Pus15Service</li>
  * <li>ST[17] - test</li>
  * <li>ST[19] - event-action</li>
- * <li>ST[20] - on-board parameter management</li>
+ * <li>ST[20] - on-board parameter management (not the parameter definitions)</li>
  * <li>ST[21] - request sequencing</li>
  * <li>ST[22] - position based schedule</li>
  * <li>ST[23] - file management - TODO</li>
@@ -87,6 +88,7 @@ public class PusSimulator extends AbstractSimulator {
     CfdpReceiver cfdpReceiver;
     Pus2Service pus2Service;
     Pus3Service pus3Service;
+    private volatile CfdpSender cfdpSender;
     Pus5Service pus5Service;
     Pus9Service pus9Service;
     Pus11Service pus11Service;
@@ -102,6 +104,11 @@ public class PusSimulator extends AbstractSimulator {
     final Pus130Service pus130Service;
 
     protected BlockingQueue<PusTcPacket> pendingCommands = new ArrayBlockingQueue<>(100);
+
+    @Override
+    public void setCfdpSender(CfdpSender cfdpSender) {
+        this.cfdpSender = cfdpSender;
+    }
 
     public PusSimulator(File dataDir) {
         this(dataDir, PusTimeEncoding.DEFAULT);
@@ -217,17 +224,20 @@ public class PusSimulator extends AbstractSimulator {
             enqueueTc(pustc);
         } else {
             if (tc.getAPID() == CfdpCcsdsPacket.APID) {
-                byte b0 = tc.getUserDataBuffer().get();
-                if ((b0 & 0x08) == 0) { // towards receiver
-                    cfdpReceiver.processCfdp(tc.getUserDataBuffer());
-                } else {// towards sender
-                    /*if (cfdpSender != null) {
-                        cfdpSender.processCfdp(tc.getUserDataBuffer());
-                    } else {*/
-                        log.warn("Received CFDP packet for sender but have no sender");
-                    // }
+                try {
+                    byte b0 = tc.getUserDataBuffer().get();
+                    if ((b0 & 0x08) == 0) { // towards receiver
+                        cfdpReceiver.processCfdp(tc.getUserDataBuffer());
+                    } else {// towards sender
+                        if (cfdpSender != null) {
+                            cfdpSender.processCfdp(tc.getUserDataBuffer());
+                        } else {
+                            log.warn("Received CFDP packet for sender but have no sender");
+                        }
+                    }
+                } catch (Exception e) {
+                    log.error("Error processing CFDP packet", e);
                 }
-                cfdpReceiver.processCfdp(tc.getUserDataBuffer());
             }
         }
     }
@@ -368,11 +378,19 @@ public class PusSimulator extends AbstractSimulator {
     }
 
     public PusTmPacket nack(PusTcPacket commandPacket, int subtype, int code) {
-        PusTmPacket ackPacket = newPacket(PUS_TYPE_ACK, subtype, 5);
+        return nack(commandPacket, subtype, code, new byte[0]);
+    }
+
+    /**
+     * Failure verification report with failure data (the data of the failure notice) after the one-byte failure code
+     */
+    public PusTmPacket nack(PusTcPacket commandPacket, int subtype, int code, byte[] failureData) {
+        PusTmPacket ackPacket = newPacket(PUS_TYPE_ACK, subtype, 5 + failureData.length);
 
         ByteBuffer bb = ackPacket.getUserDataBuffer();
         bb.put(commandPacket.getBytes(), 0, 4);
         bb.put((byte) code);
+        bb.put(failureData);
         return ackPacket;
     }
 

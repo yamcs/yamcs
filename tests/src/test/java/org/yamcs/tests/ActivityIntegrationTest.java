@@ -13,20 +13,25 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ExecutionException;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.yamcs.YamcsServer;
+import org.yamcs.client.ClientException;
 import org.yamcs.client.Page;
+import org.yamcs.client.YamcsClient;
 import org.yamcs.client.activity.ActivityClient;
 import org.yamcs.client.timeline.TimelineClient;
+import org.yamcs.client.utils.WellKnownTypes;
 import org.yamcs.protobuf.ExecutionStatus;
 import org.yamcs.protobuf.PredecessorInfo;
 import org.yamcs.protobuf.StartCondition;
 import org.yamcs.protobuf.TimelineItem;
 import org.yamcs.protobuf.TimelineItemType;
+import org.yamcs.protobuf.activities.ActivityDefinitionInfo;
 import org.yamcs.protobuf.activities.ActivityStatus;
 import org.yamcs.time.TimeService;
 import org.yamcs.utils.TimeEncoding;
@@ -143,6 +148,7 @@ public class ActivityIntegrationTest extends AbstractIntegrationTest {
         var ait = activityClient.getActivities(TIMESTAMP_MIN, TIMESTAMP_MAX, null).get().iterator();
         var a2 = ait.next();
         assertEquals("activity2", a2.getDetail());
+        assertEquals(adminUsername, a2.getStartedBy());
         assertFalse(ait.hasNext());
 
         // start activity1
@@ -206,6 +212,40 @@ public class ActivityIntegrationTest extends AbstractIntegrationTest {
         Page<TimelineItem> page = timelineClient.getItems(TIMESTAMP_MIN, TIMESTAMP_MAX, null).get();
         assertFalse(page.iterator().hasNext());
         assertFalse(page.hasNextPage());
+    }
+
+    @Test
+    public void testAutoStartRequiresControlActivities() throws Exception {
+        verifyEmpty();
+        var start = TimeEncoding.toJavaInstant(timeService.getMissionTime()).plus(Duration.ofDays(1));
+        var definition = ActivityDefinitionInfo.newBuilder()
+                .setType("COMMAND")
+                .setArgs(WellKnownTypes.toStruct(Map.of(
+                        "processor", "realtime",
+                        "command", "/REFMDB/SUBSYS1/CRITICAL_TC1",
+                        "args", Map.of("p1", 2))))
+                .build();
+
+        var client = YamcsClient.newBuilder(yamcsHost, yamcsPort).build();
+        try {
+            client.login("testuser", "password".toCharArray());
+            var userTimelineClient = client.createTimelineClient(yamcsInstance);
+
+            var autoStartItem = a("activity1", start, onesec, null, true).toBuilder()
+                    .setActivityDefinition(definition)
+                    .build();
+            var exception = assertThrows(ExecutionException.class,
+                    () -> userTimelineClient.saveItem(autoStartItem).get());
+            assertEquals("ForbiddenException", ((ClientException) exception.getCause()).getDetail().getType());
+
+            var manualStartItem = a("activity2", start, onesec, null, false).toBuilder()
+                    .setActivityDefinition(definition)
+                    .build();
+            var saved = userTimelineClient.saveItem(manualStartItem).get();
+            assertEquals("COMMAND", saved.getActivityDefinition().getType());
+        } finally {
+            client.close();
+        }
     }
 
     TimelineItem a(String name, Instant start, Duration duration) {

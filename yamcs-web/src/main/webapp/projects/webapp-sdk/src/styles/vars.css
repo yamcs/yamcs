@@ -51,6 +51,7 @@ html {
   --y-sidenav-width: 220px;
   --y-sidenav-collapsed-width: var(--y-sidenav-item-height);
   --y-sidenav-font-size: 12px;
+  --y-sidenav-over-shadow: 4px 0 16px rgba(0, 0, 0, 0.12);
 
   --y-tab-foreground: rgba(0, 0, 0, 0.6);
   --y-tab-hover-background: rgba(255, 255, 255, 0.04);
@@ -83,6 +84,7 @@ html.dark {
 
   --y-sidenav-background: #181818;
   --y-sidenav-color: #ffffff;
+  --y-sidenav-over-shadow: 4px 0 20px rgba(0, 0, 0, 0.55);
 
   --y-tab-foreground: rgba(255, 255, 255, 0.6);
   --y-tab-hover-background: rgba(0, 0, 0, 0.04);

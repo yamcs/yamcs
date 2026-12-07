@@ -92,12 +92,17 @@ public class TimelineClient {
         if (item.hasDescription()) {
             requestb.setDescription(item.getDescription());
         }
+        requestb.putAllProperties(item.getPropertiesMap());
+        requestb.putAllExtra(item.getExtraMap());
 
         if (item.getPredecessorsCount() > 0) {
             requestb.addAllPredecessors(item.getPredecessorsList());
         }
         if (item.hasAutoStart()) {
             requestb.setAutoStart(item.getAutoStart());
+        }
+        if (item.hasActivityDefinition()) {
+            requestb.setActivityDefinition(item.getActivityDefinition());
         }
 
         CompletableFuture<TimelineItem> f = new CompletableFuture<>();

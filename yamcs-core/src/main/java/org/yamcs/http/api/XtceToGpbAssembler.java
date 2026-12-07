@@ -873,7 +873,7 @@ public class XtceToGpbAssembler {
                     infob.setNumberFormat(toNumberFormatTypeInfo(fpt.getNumberFormat()));
                 }
                 if (fpt.getInitialValue() != null) {
-                    infob.setInitialValue("" + fpt.getInitialValue());
+                    infob.setInitialValue(fpt.toString(fpt.getInitialValue()));
                 }
                 if (fpt.getValidRange() != null) {
                     var validRange = fpt.getValidRange();

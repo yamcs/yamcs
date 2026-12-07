@@ -78,6 +78,11 @@ EnumArgCommandTest:
       args:
           file: "src/test/resources/xtce/enum-arg.xml"
 
+FloatArgRangeTest:
+    - type: xtce
+      args:
+          file: "src/test/resources/xtce/float-arg-range.xml"
+
 xtce-strings-tm:
     - type: xtce
       args:

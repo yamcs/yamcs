@@ -49,6 +49,37 @@ autoPacketNames (boolean)
    Default: true
 
 
+Splitting an XTCE File
+----------------------
+
+An XTCE file can be split into multiple files using `XInclude <https://www.w3.org/TR/xinclude/>`_. Each ``xi:include`` element is replaced by the root element of the included file:
+
+.. code-block:: xml
+
+    <SpaceSystem name="MySat" xmlns="http://www.omg.org/spec/XTCE/20180204"
+                 xmlns:xi="http://www.w3.org/2001/XInclude">
+        <!-- tm.xml has <TelemetryMetaData> as root element -->
+        <xi:include href="tm.xml" />
+        <!-- power.xml has <SpaceSystem name="Power"> as root element -->
+        <xi:include href="subsystems/power.xml" />
+    </SpaceSystem>
+
+With ``parse="text"``, the content of the file is included as text. This can be used to keep algorithm code in separate files:
+
+.. code-block:: xml
+
+    <AlgorithmText language="JavaScript">
+        <xi:include href="algorithms/battery.js" parse="text" />
+    </AlgorithmText>
+
+Unlike the ``fileset`` option or ``subLoaders``, which add each file as a separate space system, included content becomes part of the space system where the ``xi:include`` element appears. Included files may themselves contain ``xi:include`` elements.
+
+Limitations:
+
+* Only local files can be included.
+* The ``xpointer`` attribute is not supported.
+* An XTCE file that uses ``xi:include`` cannot be part of a ``writable`` MDB subtree.
+
 
 Compatibility
 -------------

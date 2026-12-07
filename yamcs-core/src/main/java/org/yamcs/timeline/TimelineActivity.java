@@ -4,6 +4,7 @@ import static org.yamcs.protobuf.StartCondition.ON_COMPLETION;
 import static org.yamcs.timeline.TimelineItemDb.CNAME_ACTIVITY_DEFINITION;
 import static org.yamcs.timeline.TimelineItemDb.CNAME_AUTO_START;
 import static org.yamcs.timeline.TimelineItemDb.CNAME_FAILURE_REASON;
+import static org.yamcs.timeline.TimelineItemDb.CNAME_OWNER;
 import static org.yamcs.timeline.TimelineItemDb.CNAME_PREDECESSORS;
 import static org.yamcs.timeline.TimelineItemDb.CNAME_PREDECESSORS_START_CONDITIONS;
 import static org.yamcs.timeline.TimelineItemDb.CNAME_RUNS;
@@ -50,6 +51,7 @@ public class TimelineActivity extends TimelineItem implements Comparable<Timelin
     protected List<UUID> runs = new ArrayList<>();
     protected ActivityDefinition activityDefinition;
     protected boolean autoStart;
+    protected String owner;
 
     public TimelineActivity(UUID id) {
         super(TimelineItemType.ACTIVITY, id.toString());
@@ -75,6 +77,9 @@ public class TimelineActivity extends TimelineItem implements Comparable<Timelin
         }
         if (tuple.hasColumn(CNAME_AUTO_START)) {
             this.autoStart = tuple.getColumn(CNAME_AUTO_START);
+        }
+        if (tuple.hasColumn(CNAME_OWNER)) {
+            this.owner = tuple.getColumn(CNAME_OWNER);
         }
         if (tuple.hasColumn(CNAME_PREDECESSORS) && tuple.hasColumn(CNAME_PREDECESSORS_START_CONDITIONS)) {
             List<UUID> ids = tuple.getColumn(CNAME_PREDECESSORS);
@@ -159,6 +164,18 @@ public class TimelineActivity extends TimelineItem implements Comparable<Timelin
         this.autoStart = autoStart;
     }
 
+    /**
+     * Username under which this activity is executed when started by the scheduler. If null, the activity is executed
+     * as the System user.
+     */
+    public String getOwner() {
+        return owner;
+    }
+
+    public void setOwner(String owner) {
+        this.owner = owner;
+    }
+
     @Override
     protected void addToProto(boolean detail, Builder protob) {
         protob.setStatus(status);
@@ -194,6 +211,9 @@ public class TimelineActivity extends TimelineItem implements Comparable<Timelin
         }
         if (activityDefinition != null) {
             tuple.addColumn(CNAME_ACTIVITY_DEFINITION, DataType.protobuf(ActivityDefinition.class), activityDefinition);
+        }
+        if (owner != null) {
+            tuple.addColumn(CNAME_OWNER, owner);
         }
 
         if (runs.isEmpty()) {

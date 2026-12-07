@@ -55,6 +55,10 @@ public abstract class AbstractPusService {
         pusSimulator.transmitRealtimeTM(pusSimulator.nack(tc, 6, code));
     }
 
+    public void nack_start(PusTcPacket tc, int code, byte[] failureData) {
+        pusSimulator.transmitRealtimeTM(pusSimulator.nack(tc, 4, code, failureData));
+    }
+
     public void ack_completion(PusTcPacket tc) {
         pusSimulator.transmitRealtimeTM(pusSimulator.ack(tc, 7));
     }
