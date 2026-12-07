@@ -373,15 +373,37 @@ public class XtceStaxReader extends AbstractStaxReader {
         while (true) {
             xmlEvent = xmlEventReader.nextEvent();
             if (isStartElementWithName(ELEM_AUTHOR_SET)) {
-                skipXtceSection(ELEM_AUTHOR_SET);
+                // PIXXEL: authors and notes carry the mission database changelog
+                readHeaderTextSet(ELEM_AUTHOR_SET, ELEM_AUTHOR, h.getAuthorList());
             } else if (isStartElementWithName(ELEM_NOTE_SET)) {
-                skipXtceSection(ELEM_NOTE_SET);
+                readHeaderTextSet(ELEM_NOTE_SET, ELEM_NOTE, h.getNoteList());
             } else if (isStartElementWithName(ELEM_HISTORY_SET)) {
                 readHistorySet(spaceSystem);
             } else if (isEndElementWithName(ELEM_HEADER)) {
                 return;
             } else {
                 logUnknown();
+            }
+        }
+    }
+
+    /**
+     * PIXXEL: reads an AuthorSet or a NoteSet. Both are lists of plain-text elements; every non-blank entry is kept as
+     * written, without interpreting it.
+     */
+    private void readHeaderTextSet(String setName, String entryName, List<String> target) throws XMLStreamException {
+        log.trace(setName);
+        checkStartElementPreconditions();
+
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName(entryName)) {
+                String text = readStringBetweenTags(entryName);
+                if (!text.isBlank()) {
+                    target.add(text.strip());
+                }
+            } else if (isEndElementWithName(setName)) {
+                return;
             }
         }
     }
@@ -614,13 +636,7 @@ public class XtceStaxReader extends AbstractStaxReader {
         while (true) {
             xmlEvent = xmlEventReader.nextEvent();
             if (isStartElementWithName(ELEM_ANCILLARY_DATA_SET)) {
-                List<AncillaryData> data = readAncillaryDataSet();
-                typeBuilder.setAncillaryData(data);
-                for (AncillaryData item : data) {
-                    if (AncillaryData.KEY_AGGREGATE_MEMBER.equals(item.getName())) {
-                        aggregateMembers.add(item.getValue());
-                    }
-                }
+                readAggregateMemberAncillaryData(typeBuilder, aggregateMembers);
             } else if (isNamedItemProperty()) {
                 readNamedItemProperty(typeBuilder);
             } else if (isStartElementWithName(ELEM_DIMENSION_LIST)) {
@@ -1153,14 +1169,17 @@ public class XtceStaxReader extends AbstractStaxReader {
 
         readParameterBaseTypeAttributes(spaceSystem, element, incompleteType);
 
+        Set<String> aggregateMembers = new HashSet<>();
         while (true) {
             xmlEvent = xmlEventReader.nextEvent();
-            if (isNamedItemProperty()) {
+            if (isStartElementWithName(ELEM_ANCILLARY_DATA_SET)) {
+                readAggregateMemberAncillaryData(typeBuilder, aggregateMembers);
+            } else if (isNamedItemProperty()) {
                 readNamedItemProperty(typeBuilder);
             } else if (isStartElementWithName(ELEM_UNIT_SET)) {
                 typeBuilder.addAllUnits(readUnitSet());
             } else if (isStartElementWithName(ELEM_BINARY_DATA_ENCODING)) {
-                typeBuilder.setEncoding(readBinaryDataEncoding(spaceSystem));
+                typeBuilder.setEncoding(readBinaryDataEncoding(spaceSystem, aggregateMembers));
             } else if (isStartElementWithName(ELEM_STRING_DATA_ENCODING)) {
                 typeBuilder.setEncoding(readStringDataEncoding(spaceSystem));
             } else if (isStartElementWithName(ELEM_INTEGER_DATA_ENCODING)) {
@@ -1176,7 +1195,23 @@ public class XtceStaxReader extends AbstractStaxReader {
         }
     }
 
+    private void readAggregateMemberAncillaryData(NameDescription.Builder<?> typeBuilder, Set<String> aggregateMembers)
+            throws XMLStreamException {
+        List<AncillaryData> data = readAncillaryDataSet();
+        typeBuilder.setAncillaryData(data);
+        for (AncillaryData item : data) {
+            if (AncillaryData.KEY_AGGREGATE_MEMBER.equals(item.getName())) {
+                aggregateMembers.add(item.getValue());
+            }
+        }
+    }
+
     private BinaryDataEncoding.Builder readBinaryDataEncoding(SpaceSystem spaceSystem) throws XMLStreamException {
+        return readBinaryDataEncoding(spaceSystem, Set.of());
+    }
+
+    private BinaryDataEncoding.Builder readBinaryDataEncoding(SpaceSystem spaceSystem, Set<String> aggregateMembers)
+            throws XMLStreamException {
         log.trace(ELEM_BINARY_DATA_ENCODING);
         checkStartElementPreconditions();
         String tag = xmlEvent.asStartElement().getName().getLocalPart();
@@ -1187,7 +1222,7 @@ public class XtceStaxReader extends AbstractStaxReader {
             xmlEvent = xmlEventReader.nextEvent();
 
             if (isStartElementWithName(ELEM_SIZE_IN_BITS)) {
-                IntegerValue v = readIntegerValue(spaceSystem);
+                IntegerValue v = readIntegerValue(spaceSystem, aggregateMembers);
                 if (v instanceof FixedIntegerValue) {
                     binaryDataEncoding.setSizeInBits((int) ((FixedIntegerValue) v).getValue());
                 } else if (v instanceof DynamicIntegerValue) {
@@ -2873,7 +2908,13 @@ public class XtceStaxReader extends AbstractStaxReader {
                 } else if (aggregateMembers.contains(paramRef) || isAggregateMemberReference(element)) {
                     v = new DynamicIntegerValue(readAggregateMemberInstanceRef());
                 } else {
-                    v = new DynamicIntegerValue(readParameterInstanceRef(spaceSystem, null));
+                    ParameterInstanceRef reference = readParameterInstanceRef(spaceSystem, null);
+                    // Counts and lengths in repeated entries use the value decoded for that entry.
+                    // An explicit instance retains packet-start indexing, including instance="0".
+                    if (!hasAttribute("instance", element)) {
+                        reference.setRelativeTo(InstanceRelativeTo.CURRENT_ENTRY_WITHIN_PACKET);
+                    }
+                    v = new DynamicIntegerValue(reference);
                 }
             } else if (isStartElementWithName(ELEM_ARGUMENT_INSTANCE_REF)) {
                 v = new DynamicIntegerValue(readArgumentInstanceRef(spaceSystem, null));

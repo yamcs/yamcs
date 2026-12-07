@@ -9,18 +9,21 @@ public class TimeAssociation extends ParameterInstanceRef {
     private static final long serialVersionUID = 1L;
 
     public enum UnitType {
-        SI_NANOSECOND("si_nanosecond"),
-        SI_MICROSECOND("si_microsecond"),
-        SI_MILLSECOND("si_millsecond"),
-        SI_SECOND("si_second"),
-        MINUTE("minute"),
-        DAY("day"),
-        JULIAN_YEAR("julianYear");
+        // PIXXEL: the second name is what XTCE 1.3 calls the unit; both are read
+        SI_NANOSECOND("si_nanosecond", "nanoseconds"),
+        SI_MICROSECOND("si_microsecond", "microseconds"),
+        SI_MILLSECOND("si_millsecond", "milliseconds"),
+        SI_SECOND("si_second", "seconds"),
+        MINUTE("minute", "minutes"),
+        DAY("day", "days"),
+        JULIAN_YEAR("julianYear", "years");
 
         private final String xtceName;
+        private final String xtce13Name;
 
-        UnitType(String xtceName) {
+        UnitType(String xtceName, String xtce13Name) {
             this.xtceName = xtceName;
+            this.xtce13Name = xtce13Name;
         }
 
         public String xtceName() {
@@ -29,7 +32,7 @@ public class TimeAssociation extends ParameterInstanceRef {
 
         public static UnitType fromXtceName(String xtceName) {
             for (var unit : values()) {
-                if (unit.xtceName.equals(xtceName)) {
+                if (unit.xtceName.equals(xtceName) || unit.xtce13Name.equals(xtceName)) {
                     return unit;
                 }
             }

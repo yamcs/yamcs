@@ -22,4 +22,5 @@ Starting with Yamcs 5.8.8, Yamcs allows designating some sub-trees of the Missio
     alarm-definitions
     algorithm-definitions
     command-definitions
+    header-and-changelog
     loaders/index

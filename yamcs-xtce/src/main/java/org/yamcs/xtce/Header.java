@@ -12,10 +12,15 @@ import java.util.List;
  */
 public class Header implements Serializable {
 
-    private static final long serialVersionUID = 2L;
+    private static final long serialVersionUID = 3L;
     private String            version          = null;
     private String            date             = null;
     private List<History> historyList = new ArrayList<>();
+    // PIXXEL: AuthorSet and NoteSet of the XTCE header, each entry kept as written in the file.
+    // A note is free text; the mission's MDB tooling writes one note per changed item (see the
+    // server manual, Mission Database, "Header and changelog").
+    private List<String> authorList = new ArrayList<>();
+    private List<String> noteList = new ArrayList<>();
 
 
     public void setVersion(String version) {
@@ -40,6 +45,22 @@ public class Header implements Serializable {
     
     public void addHistory(History history) {
         this.historyList.add(history);
+    }
+
+    public List<String> getAuthorList() {
+        return authorList;
+    }
+
+    public void addAuthor(String author) {
+        this.authorList.add(author);
+    }
+
+    public List<String> getNoteList() {
+        return noteList;
+    }
+
+    public void addNote(String note) {
+        this.noteList.add(note);
     }
     
     @Override

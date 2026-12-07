@@ -1380,4 +1380,13 @@ message SpaceSystemInfo {
   repeated HistoryInfo history = 14;
   repeated SpaceSystemInfo sub = 15;
   map<string, AncillaryDataInfo> ancillaryData = 17;
+
+  // Authors named in the header of the space system (XTCE AuthorSet)
+  repeated string authors = 18;
+
+  // Notes in the header of the space system (XTCE NoteSet), as written
+  // in the file. A note is free text. Notes that start with
+  // "MDB-Change/1 " are followed by one JSON object describing one
+  // changed item of a release.
+  repeated string notes = 19;
 }

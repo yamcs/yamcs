@@ -36,19 +36,18 @@
 			<AggregateParameterType name="RequestIdType">
 				<MemberList>
 					<Member typeRef="/PUS/PusSourceIdType" name="source_id"/>
-					<Member typeRef="/dt/uint16" name="apid"/>
-					<Member typeRef="/dt/uint16" name="seq"/>
+					<Member typeRef="/dt/pus_report_apid" name="apid"/>
+					<Member typeRef="/dt/pus_report_seqcount" name="seq"/>
 				</MemberList>
 			</AggregateParameterType>
-
 			<IntegerParameterType name="GroupIdType" signed="false">
 				<IntegerDataEncoding sizeInBits="8"/>
 			</IntegerParameterType>
 			<EnumeratedParameterType name="GroupStatusType">
 				<IntegerDataEncoding sizeInBits="8"/>
 				<EnumerationList>
-					<Enumeration value="0" label="disabled" />
-					<Enumeration value="1" label="enabled" />
+					<Enumeration value="0" label="disabled"/>
+					<Enumeration value="1" label="enabled"/>
 				</EnumerationList>
 			</EnumeratedParameterType>
 			<AggregateParameterType name="GroupStatusElementType">
@@ -61,22 +60,35 @@
 				<DimensionList>
 					<Dimension>
 						<StartingIndex><FixedValue>0</FixedValue></StartingIndex>
-						<EndingIndex> <DynamicValue><ParameterInstanceRef parameterRef="group_status_report_n"/><LinearAdjustment intercept="-1"/></DynamicValue></EndingIndex>
+						<EndingIndex>
+							<DynamicValue>
+								<ParameterInstanceRef parameterRef="group_report_n"/>
+								<LinearAdjustment intercept="-1"/>
+							</DynamicValue>
+						</EndingIndex>
 					</Dimension>
 				</DimensionList>
 			</ArrayParameterType>
-
 		</ParameterTypeSet>
 		<ParameterSet>
 			<Parameter parameterTypeRef="/dt/uint32" name="status_report_n"/>
 			<Parameter parameterTypeRef="/dt/uint32" name="summary_report_n"/>
 			<Parameter parameterTypeRef="StatusReportType" name="status_report" shortDescription="Contains the status (enable/disable) of the sub-schedules."/>
-			<Parameter parameterTypeRef="/dt/uint32" name="group_status_report_n"/>
-			<Parameter parameterTypeRef="GroupStatusReportType" name="group_status_report" shortDescription="Contains the status (enable/disable) of the scheduling groups."/>
+			<Parameter parameterTypeRef="/dt/uint32" name="group_report_n"/>
+			<Parameter parameterTypeRef="GroupStatusReportType" name="group_report"/>
+			<Parameter parameterTypeRef="/dt/uint16" name="page_number"/>
+			<Parameter parameterTypeRef="/dt/uint16" name="total_pages"/>
 		</ParameterSet>
 		<ContainerSet>
 			<SequenceContainer name="pus11-tm">
-				<EntryList/>
+				<EntryList>
+					<ParameterRefEntry parameterRef="page_number">
+						<LocationInContainerInBits referenceLocation="previousEntry">
+							<FixedValue>-32</FixedValue>
+						</LocationInContainerInBits>
+					</ParameterRefEntry>
+					<ParameterRefEntry parameterRef="total_pages"/>
+				</EntryList>
 				<BaseContainer containerRef="/PUS/pus-tm">
 					<RestrictionCriteria>
 						<Comparison parameterRef="/PUS/type" comparisonOperator="==" value="11" />
@@ -96,19 +108,17 @@
 					</RestrictionCriteria>
 				</BaseContainer>
 			</SequenceContainer>
-
 			<SequenceContainer name="GROUP_STATUS_REPORT" shortDescription="TM[11,27] time-based scheduling group status report">
 				<EntryList>
-					<ParameterRefEntry parameterRef="group_status_report_n"/>
-					<ArrayParameterRefEntry parameterRef="group_status_report"/>
+					<ParameterRefEntry parameterRef="group_report_n"/>
+					<ArrayParameterRefEntry parameterRef="group_report"/>
 				</EntryList>
 				<BaseContainer containerRef="pus11-tm">
 					<RestrictionCriteria>
-						<Comparison parameterRef="/PUS/subtype" comparisonOperator="==" value="27" />
+						<Comparison parameterRef="/PUS/subtype" comparisonOperator="==" value="27"/>
 					</RestrictionCriteria>
 				</BaseContainer>
 			</SequenceContainer>
-
 		</ContainerSet>
 	</TelemetryMetaData>
 	<CommandMetaData>
@@ -119,8 +129,8 @@
 			<AggregateArgumentType name="RequestIdType">
 				<MemberList>
 					<Member typeRef="/dt/uint16" name="source_id"/>
-					<Member typeRef="/dt/uint16" name="apid"/>
-					<Member typeRef="/dt/uint16" name="seqcount"/>
+					<Member typeRef="/dt/pus_report_apid" name="apid"/>
+					<Member typeRef="/dt/pus_report_seqcount" name="seqcount"/>
 				</MemberList>
 			</AggregateArgumentType>
 			<ArrayArgumentType arrayTypeRef="RequestIdType" name="RequestArrayType">
@@ -154,79 +164,65 @@
 					</Dimension>
 				</DimensionList>
 			</ArrayArgumentType>
-
+			<!-- TC[11,4] INSERT_ACTIVITIES types. tc_packet uses /PUS/EmbeddedTcType (FIXED_SIZE -1, annotated
+			     Yamcs:EmbeddedTc): the encoder writes out exactly the supplied bytes and the command post-processor
+			     fills in the embedded packet's sequence count and length and appends its CRC (embeddedTcCrc), so
+			     each activity gets a unique (source_id, apid, seq count) activity ID (ECSS 6.11.4.2.b). -->
+			<AggregateArgumentType name="ActivityEntryType">
+				<MemberList>
+					<Member name="group_id" typeRef="/dt/uint8" initialValue="0"/>
+					<Member name="release_time" typeRef="/PUS/PusTimeType"/>
+					<Member name="tc_packet" typeRef="/PUS/EmbeddedTcType"/>
+				</MemberList>
+			</AggregateArgumentType>
+			<ArrayArgumentType arrayTypeRef="ActivityEntryType" name="ActivityArrayType">
+				<DimensionList>
+					<Dimension>
+						<StartingIndex><FixedValue>0</FixedValue></StartingIndex>
+						<EndingIndex>
+							<DynamicValue>
+								<ArgumentInstanceRef argumentRef="n"/>
+								<LinearAdjustment intercept="-1"/>
+							</DynamicValue>
+						</EndingIndex>
+					</Dimension>
+				</DimensionList>
+			</ArrayArgumentType>
+			<!-- TC[11,22–25] group management types -->
 			<IntegerArgumentType name="NumGroupsType" baseType="/dt/uint8"/>
-			<IntegerArgumentType name="GroupIdArgType" baseType="/dt/uint8"/>
-			<EnumeratedArgumentType name="GroupStatusArgType">
-				<IntegerDataEncoding sizeInBits="8"/>
-				<EnumerationList>
-					<Enumeration value="0" label="disabled"/>
-					<Enumeration value="1" label="enabled"/>
-				</EnumerationList>
-			</EnumeratedArgumentType>
-			<ArrayArgumentType arrayTypeRef="GroupIdArgType" name="GroupIdArrayType">
-				<DimensionList>
-					<Dimension>
-						<StartingIndex>
-							<FixedValue>0</FixedValue>
-						</StartingIndex>
-						<EndingIndex>
-							<DynamicValue>
-								<ArgumentInstanceRef argumentRef="num_groups" />
-								<LinearAdjustment intercept="-1" />
-							</DynamicValue>
-						</EndingIndex>
-					</Dimension>
-				</DimensionList>
-			</ArrayArgumentType>
-			<AggregateArgumentType name="GroupCreateElementType">
+			<IntegerArgumentType name="GroupIdType" baseType="/dt/uint8"/>
+			<AggregateArgumentType name="GroupElementType">
 				<MemberList>
-					<Member typeRef="GroupIdArgType" name="group_id"/>
-					<Member typeRef="GroupStatusArgType" name="status"/>
+					<Member typeRef="GroupIdType" name="group_id"/>
+					<Member typeRef="/dt/uint8" name="group_status"/>
 				</MemberList>
 			</AggregateArgumentType>
-			<ArrayArgumentType arrayTypeRef="GroupCreateElementType" name="GroupCreateArrayType">
+			<ArrayArgumentType arrayTypeRef="GroupElementType" name="GroupArrayType">
 				<DimensionList>
 					<Dimension>
-						<StartingIndex>
-							<FixedValue>0</FixedValue>
-						</StartingIndex>
+						<StartingIndex><FixedValue>0</FixedValue></StartingIndex>
 						<EndingIndex>
 							<DynamicValue>
-								<ArgumentInstanceRef argumentRef="num_groups" />
-								<LinearAdjustment intercept="-1" />
+								<ArgumentInstanceRef argumentRef="num_groups"/>
+								<LinearAdjustment intercept="-1"/>
 							</DynamicValue>
 						</EndingIndex>
 					</Dimension>
 				</DimensionList>
 			</ArrayArgumentType>
-			<IntegerArgumentType name="NumActivitiesType" baseType="/dt/uint8"/>
-			<AggregateArgumentType name="ActivityType">
-				<MemberList>
-					<Member typeRef="GroupIdArgType" name="group_id"/>
-					<Member typeRef="/PUS/PusTimeType" name="release_time"/>
-					<Member typeRef="/PUS/EmbeddedTcType" name="tc"/>
-				</MemberList>
-			</AggregateArgumentType>
-			<ArrayArgumentType arrayTypeRef="ActivityType" name="ActivityArrayType">
+			<ArrayArgumentType arrayTypeRef="GroupIdType" name="GroupIdArrayType">
 				<DimensionList>
 					<Dimension>
-						<StartingIndex>
-							<FixedValue>0</FixedValue>
-						</StartingIndex>
+						<StartingIndex><FixedValue>0</FixedValue></StartingIndex>
 						<EndingIndex>
 							<DynamicValue>
-								<ArgumentInstanceRef argumentRef="num_activities" />
-								<LinearAdjustment intercept="-1" />
+								<ArgumentInstanceRef argumentRef="num_groups"/>
+								<LinearAdjustment intercept="-1"/>
 							</DynamicValue>
 						</EndingIndex>
 					</Dimension>
 				</DimensionList>
 			</ArrayArgumentType>
-			<!-- signed delta used by the time-shift commands, in milliseconds -->
-			<IntegerArgumentType name="TimeShiftMillisType" signed="true">
-				<IntegerDataEncoding sizeInBits="32" encoding="twosComplement"/>
-			</IntegerArgumentType>
 		</ArgumentTypeSet>
 		<MetaCommandSet>
 			<MetaCommand name="pus11-tc" abstract="true">
@@ -273,29 +269,27 @@
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
 			</MetaCommand>
-			
 			<MetaCommand name="INSERT_ACTIVITIES" shortDescription="TC[11,4] insert activities into the time-based schedule">
-				<LongDescription>Manually built TC[11,4]. The tc of each activity is a complete TC packet given in hex (for example the binary obtained from a dry run of the command). Its sequence count, length and CRC are filled in by the command post-processor (the type is annotated with Yamcs:EmbeddedTc); they can be left zero and the CRC can be omitted.</LongDescription>
+				<LongDescription>Manually built TC[11,4]. The tc_packet of each activity is a complete TC packet given in hex (for example the binary obtained from a dry run of the command). Its sequence count, length and CRC are filled in by the command post-processor (the type is annotated with Yamcs:EmbeddedTc); they can be left zero and the CRC can be omitted.</LongDescription>
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
-						<ArgumentAssignment argumentName="subtype" argumentValue="4" />
+						<ArgumentAssignment argumentName="subtype" argumentValue="4"/>
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="ScheduleIdType" name="sub_schedule_id"></Argument>
-					<Argument argumentTypeRef="NumActivitiesType" name="num_activities"></Argument>
-					<Argument argumentTypeRef="ActivityArrayType" name="activities"></Argument>
+					<Argument argumentTypeRef="/dt/uint8" name="subschedule_id" initialValue="0"/>
+					<Argument argumentTypeRef="/dt/uint8" name="n"/>
+					<Argument argumentTypeRef="ActivityArrayType" name="activities"/>
 				</ArgumentList>
 				<CommandContainer name="INSERT_ACTIVITIES">
 					<EntryList>
-						<ArgumentRefEntry argumentRef="sub_schedule_id"/>
-						<ArgumentRefEntry argumentRef="num_activities"/>
+						<ArgumentRefEntry argumentRef="subschedule_id"/>
+						<ArgumentRefEntry argumentRef="n"/>
 						<ArgumentRefEntry argumentRef="activities"/>
 					</EntryList>
-					<BaseContainer containerRef="pus11-tc" />
+					<BaseContainer containerRef="pus11-tc"/>
 				</CommandContainer>
 			</MetaCommand>
-
 			<MetaCommand name="DELETE_ACTIVITIES_BY_ID" shortDescription="TC[11,5] delete time-based scheduled activities identified by request identifier">
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
@@ -325,6 +319,8 @@
 					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
 					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
 					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
 				</ArgumentList>
 				<CommandContainer name="DELETE_ACTIVITIES_BY_FILTER">
 					<EntryList>
@@ -333,6 +329,81 @@
 						<ArgumentRefEntry argumentRef="end_time" />
 						<ArgumentRefEntry argumentRef="num_schedules" />
 						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="DELETE_ACTIVITIES_BY_FILTER_AFTER" shortDescription="TC[11,6] delete the time-based scheduled activitiesidentified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="6" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="/PUS/PusTimeType" name="start_time"></Argument>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="DELETE_ACTIVITIES_BY_FILTER_AFTER">
+					<EntryList>
+						<FixedValueEntry binaryValue="02" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="start_time" />
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="DELETE_ACTIVITIES_BY_FILTER_BEFORE" shortDescription="TC[11,6] delete the time-based scheduled activitiesidentified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="6" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="DELETE_ACTIVITIES_BY_FILTER_BEFORE">
+					<EntryList>
+						<FixedValueEntry binaryValue="03" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="end_time" />
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="DELETE_ACTIVITIES_BY_FILTER_ALL_TIMES" shortDescription="TC[11,6] delete the time-based scheduled activitiesidentified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="6" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="DELETE_ACTIVITIES_BY_FILTER_ALL_TIMES">
+					<EntryList>
+						<FixedValueEntry binaryValue="00" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
@@ -345,13 +416,13 @@
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="TimeShiftMillisType" name="time_shift_millis"></Argument>
+					<Argument argumentTypeRef="/dt/int32" name="time_offset_ms" shortDescription="Signed time offset in milliseconds; negative values move activities earlier"/>
 					<Argument argumentTypeRef="NumRequestsType" name="num_requests"></Argument>
 					<Argument argumentTypeRef="RequestArrayType" name="requests"></Argument>
 				</ArgumentList>
 				<CommandContainer name="TIME_SHIFT_ACTIVITIES_BY_ID">
 					<EntryList>
-						<ArgumentRefEntry argumentRef="time_shift_millis" />
+						<ArgumentRefEntry argumentRef="time_offset_ms"/>
 						<ArgumentRefEntry argumentRef="num_requests" />
 						<ArgumentRefEntry argumentRef="requests" />
 					</EntryList>
@@ -365,20 +436,24 @@
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="TimeShiftMillisType" name="time_shift_millis"></Argument>
+					<Argument argumentTypeRef="/dt/int32" name="time_offset_ms" shortDescription="Signed time offset in milliseconds; negative values move activities earlier"/>
 					<Argument argumentTypeRef="/PUS/PusTimeType" name="start_time"></Argument>
 					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
 					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
 					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
 				</ArgumentList>
 				<CommandContainer name="TIME_SHIFT_ACTIVITIES_BY_FILTER">
 					<EntryList>
-						<ArgumentRefEntry argumentRef="time_shift_millis" />
+						<ArgumentRefEntry argumentRef="time_offset_ms"/>
 						<FixedValueEntry binaryValue="01" sizeInBits="8" name="filter_type"/>
 						<ArgumentRefEntry argumentRef="start_time" />
 						<ArgumentRefEntry argumentRef="end_time" />
 						<ArgumentRefEntry argumentRef="num_schedules" />
 						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
@@ -413,6 +488,8 @@
 					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
 					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
 					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
 				</ArgumentList>
 				<CommandContainer name="GET_DETAIL_REPORT_BY_FILTER">
 					<EntryList>
@@ -421,6 +498,81 @@
 						<ArgumentRefEntry argumentRef="end_time" />
 						<ArgumentRefEntry argumentRef="num_schedules" />
 						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="GET_DETAIL_REPORT_BY_FILTER_AFTER" shortDescription=" TC[11,11] detail-report the time-based scheduledactivities identified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="11" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="/PUS/PusTimeType" name="start_time"></Argument>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="GET_DETAIL_REPORT_BY_FILTER_AFTER">
+					<EntryList>
+						<FixedValueEntry binaryValue="02" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="start_time" />
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="GET_DETAIL_REPORT_BY_FILTER_BEFORE" shortDescription=" TC[11,11] detail-report the time-based scheduledactivities identified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="11" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="GET_DETAIL_REPORT_BY_FILTER_BEFORE">
+					<EntryList>
+						<FixedValueEntry binaryValue="03" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="end_time" />
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="GET_DETAIL_REPORT_BY_FILTER_ALL_TIMES" shortDescription=" TC[11,11] detail-report the time-based scheduledactivities identified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="11" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="GET_DETAIL_REPORT_BY_FILTER_ALL_TIMES">
+					<EntryList>
+						<FixedValueEntry binaryValue="00" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
@@ -455,6 +607,8 @@
 					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
 					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
 					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
 				</ArgumentList>
 				<CommandContainer name="GET_SUMMARY_REPORT_BY_FILTER">
 					<EntryList>
@@ -463,6 +617,81 @@
 						<ArgumentRefEntry argumentRef="end_time" />
 						<ArgumentRefEntry argumentRef="num_schedules" />
 						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="GET_SUMMARY_REPORT_BY_FILTER_AFTER" shortDescription=" TC[11,14] summary-report the time-basedscheduled activities identified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="14" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="/PUS/PusTimeType" name="start_time"></Argument>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="GET_SUMMARY_REPORT_BY_FILTER_AFTER">
+					<EntryList>
+						<FixedValueEntry binaryValue="02" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="start_time" />
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="GET_SUMMARY_REPORT_BY_FILTER_BEFORE" shortDescription=" TC[11,14] summary-report the time-basedscheduled activities identified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="14" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="/PUS/PusTimeType" name="end_time"></Argument>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="GET_SUMMARY_REPORT_BY_FILTER_BEFORE">
+					<EntryList>
+						<FixedValueEntry binaryValue="03" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="end_time" />
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
+					</EntryList>
+					<BaseContainer containerRef="pus11-tc" />
+				</CommandContainer>
+			</MetaCommand>
+			<MetaCommand name="GET_SUMMARY_REPORT_BY_FILTER_ALL_TIMES" shortDescription=" TC[11,14] summary-report the time-basedscheduled activities identified by a filter">
+				<BaseMetaCommand metaCommandRef="pus11-tc">
+					<ArgumentAssignmentList>
+						<ArgumentAssignment argumentName="subtype" argumentValue="14" />
+					</ArgumentAssignmentList>
+				</BaseMetaCommand>
+				<ArgumentList>
+					<Argument argumentTypeRef="NumSchedulesType" name="num_schedules"></Argument>
+					<Argument argumentTypeRef="ScheduleIdArrayType" name="schedules"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups" initialValue="0"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids" initialValue="[]"/>
+				</ArgumentList>
+				<CommandContainer name="GET_SUMMARY_REPORT_BY_FILTER_ALL_TIMES">
+					<EntryList>
+						<FixedValueEntry binaryValue="00" sizeInBits="8" name="filter_type"/>
+						<ArgumentRefEntry argumentRef="num_schedules" />
+						<ArgumentRefEntry argumentRef="schedules" />
+						<ArgumentRefEntry argumentRef="num_groups"/>
+						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
@@ -475,11 +704,11 @@
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="TimeShiftMillisType" name="time_shift_millis"></Argument>
+					<Argument argumentTypeRef="/dt/int32" name="time_offset_ms" shortDescription="Signed time offset in milliseconds; negative values move activities earlier"/>
 				</ArgumentList>
 				<CommandContainer name="TIME_SHIFT_ACTIVITIES">
 					<EntryList>
-						<ArgumentRefEntry argumentRef="time_shift_millis" />
+						<ArgumentRefEntry argumentRef="time_offset_ms"/>
 					</EntryList>
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
@@ -558,92 +787,87 @@
 					<BaseContainer containerRef="pus11-tc" />
 				</CommandContainer>
 			</MetaCommand>
-
-			<MetaCommand name="CREATE_GROUPS" shortDescription="TC[11,22] create time-based scheduling groups">
+			<MetaCommand name="CREATE_SCHEDULING_GROUPS" shortDescription="TC[11,22] create time-based scheduling groups">
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
-						<ArgumentAssignment argumentName="subtype" argumentValue="22" />
+						<ArgumentAssignment argumentName="subtype" argumentValue="22"/>
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="NumGroupsType" name="num_groups"></Argument>
-					<Argument argumentTypeRef="GroupCreateArrayType" name="groups"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups"/>
+					<Argument argumentTypeRef="GroupArrayType" name="groups"/>
 				</ArgumentList>
-				<CommandContainer name="CREATE_GROUPS">
+				<CommandContainer name="CREATE_SCHEDULING_GROUPS">
 					<EntryList>
 						<ArgumentRefEntry argumentRef="num_groups"/>
 						<ArgumentRefEntry argumentRef="groups"/>
 					</EntryList>
-					<BaseContainer containerRef="pus11-tc" />
+					<BaseContainer containerRef="pus11-tc"/>
 				</CommandContainer>
 			</MetaCommand>
-
-			<MetaCommand name="DELETE_GROUPS" shortDescription="TC[11,23] delete time-based scheduling groups (num_groups=0 deletes all groups with no activity)">
+			<MetaCommand name="DELETE_SCHEDULING_GROUPS" shortDescription="TC[11,23] delete time-based scheduling groups">
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
-						<ArgumentAssignment argumentName="subtype" argumentValue="23" />
+						<ArgumentAssignment argumentName="subtype" argumentValue="23"/>
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="NumGroupsType" name="num_groups"></Argument>
-					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids"/>
 				</ArgumentList>
-				<CommandContainer name="DELETE_GROUPS">
+				<CommandContainer name="DELETE_SCHEDULING_GROUPS">
 					<EntryList>
 						<ArgumentRefEntry argumentRef="num_groups"/>
 						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
-					<BaseContainer containerRef="pus11-tc" />
+					<BaseContainer containerRef="pus11-tc"/>
 				</CommandContainer>
 			</MetaCommand>
-
-			<MetaCommand name="ENABLE_GROUPS" shortDescription="TC[11,24] enable time-based scheduling groups (num_groups=0 enables all)">
+			<MetaCommand name="ENABLE_SCHEDULING_GROUPS" shortDescription="TC[11,24] enable time-based scheduling groups">
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
-						<ArgumentAssignment argumentName="subtype" argumentValue="24" />
+						<ArgumentAssignment argumentName="subtype" argumentValue="24"/>
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="NumGroupsType" name="num_groups"></Argument>
-					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids"/>
 				</ArgumentList>
-				<CommandContainer name="ENABLE_GROUPS">
+				<CommandContainer name="ENABLE_SCHEDULING_GROUPS">
 					<EntryList>
 						<ArgumentRefEntry argumentRef="num_groups"/>
 						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
-					<BaseContainer containerRef="pus11-tc" />
+					<BaseContainer containerRef="pus11-tc"/>
 				</CommandContainer>
 			</MetaCommand>
-
-			<MetaCommand name="DISABLE_GROUPS" shortDescription="TC[11,25] disable time-based scheduling groups (num_groups=0 disables all)">
+			<MetaCommand name="DISABLE_SCHEDULING_GROUPS" shortDescription="TC[11,25] disable time-based scheduling groups">
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
-						<ArgumentAssignment argumentName="subtype" argumentValue="25" />
+						<ArgumentAssignment argumentName="subtype" argumentValue="25"/>
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
 				<ArgumentList>
-					<Argument argumentTypeRef="NumGroupsType" name="num_groups"></Argument>
-					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids"></Argument>
+					<Argument argumentTypeRef="NumGroupsType" name="num_groups"/>
+					<Argument argumentTypeRef="GroupIdArrayType" name="group_ids"/>
 				</ArgumentList>
-				<CommandContainer name="DISABLE_GROUPS">
+				<CommandContainer name="DISABLE_SCHEDULING_GROUPS">
 					<EntryList>
 						<ArgumentRefEntry argumentRef="num_groups"/>
 						<ArgumentRefEntry argumentRef="group_ids"/>
 					</EntryList>
-					<BaseContainer containerRef="pus11-tc" />
+					<BaseContainer containerRef="pus11-tc"/>
 				</CommandContainer>
 			</MetaCommand>
-
-			<MetaCommand name="GET_GROUP_STATUS" shortDescription="TC[11,26] report the status of each time-based scheduling group">
+			<MetaCommand name="REPORT_GROUP_STATUS" shortDescription="TC[11,26] report the status of each time-based scheduling group">
 				<BaseMetaCommand metaCommandRef="pus11-tc">
 					<ArgumentAssignmentList>
-						<ArgumentAssignment argumentName="subtype" argumentValue="26" />
+						<ArgumentAssignment argumentName="subtype" argumentValue="26"/>
 					</ArgumentAssignmentList>
 				</BaseMetaCommand>
-				<CommandContainer name="GET_GROUP_STATUS">
+				<CommandContainer name="REPORT_GROUP_STATUS">
 					<EntryList/>
-					<BaseContainer containerRef="pus11-tc" />
+					<BaseContainer containerRef="pus11-tc"/>
 				</CommandContainer>
 			</MetaCommand>
 		</MetaCommandSet>
@@ -657,28 +881,22 @@
 					<SizeInBits>
 						<DynamicValue>
 							<ParameterInstanceRef parameterRef="length" />
-							<!-- the resulting size should be in bits but the length is the CCSDS packet lenght in bytes 
-							we subtract 7 bytes for the secondary header and crc -->
-							<LinearAdjustment slope="8" intercept="-48"/>
+							<!-- The CCSDS length equals the whole data field size minus one octet. -->
+							<LinearAdjustment slope="8" intercept="8"/>
 						</DynamicValue>
 					</SizeInBits>
 				</BinaryDataEncoding>
 			</BinaryParameterType>
 			</ParameterTypeSet>
 			<ParameterSet>
-				<Parameter parameterTypeRef="/dt/uint16" name="n"/>
+				<Parameter parameterTypeRef="/dt/uint8" name="n"/>
 				<Parameter parameterTypeRef="ScheduleIdType" name="schedule_id"/>
 				<Parameter parameterTypeRef="GroupIdType" name="group_id"/>
 				<Parameter parameterTypeRef="/PUS/PusTimeType" name="release_time"/>
 				<Parameter parameterTypeRef="/dt/uint11" name="apid"/>
 				<Parameter parameterTypeRef="/dt/uint14" name="seq"/>
 				<Parameter parameterTypeRef="/dt/uint16" name="length"/>
-				<Parameter parameterTypeRef="/dt/uint4" name="ackflags"/>
-				<Parameter parameterTypeRef="/dt/uint8" name="type"/>
-				<Parameter parameterTypeRef="/dt/uint8" name="subtype"/>
-				<Parameter parameterTypeRef="/PUS/PusSourceIdType" name="source"/>
 				<Parameter parameterTypeRef="DetailReportTcPacketDataType" name="tc_data"/>
-				<Parameter parameterTypeRef="/dt/uint16" name="crc"/>
 			</ParameterSet>
 			<ContainerSet>
 				<SequenceContainer name="DETAIL_REPORT_ELEMENT" shortDescription="One entry in the detail report">
@@ -693,14 +911,7 @@
 							<LocationInContainerInBits><FixedValue>2</FixedValue></LocationInContainerInBits>
 						</ParameterRefEntry>
 						<ParameterRefEntry parameterRef="length"/>
-						<ParameterRefEntry parameterRef="ackflags">
-							<LocationInContainerInBits><FixedValue>4</FixedValue></LocationInContainerInBits>
-						</ParameterRefEntry>
-						<ParameterRefEntry parameterRef="type"/>
-						<ParameterRefEntry parameterRef="subtype"/>
-						<ParameterRefEntry parameterRef="source"/>
 						<ParameterRefEntry parameterRef="tc_data"/>
-						<ParameterRefEntry parameterRef="crc"/>
 					</EntryList>
 				</SequenceContainer>
 				<SequenceContainer name="DETAIL_REPORT" shortDescription=" TM[11,10] time-based schedule detail report">
@@ -733,8 +944,8 @@
 					<Parameter parameterTypeRef="GroupIdType" name="group_id"/>
 					<Parameter parameterTypeRef="/PUS/PusTimeType" name="release_time"/>
 					<Parameter parameterTypeRef="/dt/uint16" name="source"/>
-					<Parameter parameterTypeRef="/dt/uint16" name="apid"/>
-					<Parameter parameterTypeRef="/dt/uint16" name="seq"/>
+					<Parameter parameterTypeRef="/dt/pus_report_apid" name="apid"/>
+					<Parameter parameterTypeRef="/dt/pus_report_seqcount" name="seq"/>
 			</ParameterSet>
 			<ContainerSet>
 				<SequenceContainer name="SUMMARY_REPORT_ELEMENT">

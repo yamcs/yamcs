@@ -6,18 +6,26 @@
 		<ParameterTypeSet>
 			<IntegerParameterType name="PusSourceIdType" baseType="/dt/uint16"/>
 			<EnumeratedParameterType name="start-failure-code">
-				<IntegerDataEncoding sizeInBits="32" />
+				<IntegerDataEncoding sizeInBits="8" />
 				<EnumerationList>
 					<Enumeration label="INVALID_PUS_SUBTYPE" value="1" />
 					<Enumeration label="NOT_IMPLEMENTED" value="2" />
 					<Enumeration label="INVALID_EVENT_ID" value="3" />
-					<Enumeration label="UNKNOWN_PARAMETER" value="12" />
-					<Enumeration label="INVALID_REQUEST" value="13" />
+					<Enumeration label="INVALID_RATE_EXPONENT" value="4" />
+					<Enumeration label="UNKNOWN_PHYSICAL_DEVICE" value="10" />
+					<Enumeration label="UNKNOWN_LOGICAL_DEVICE" value="11" />
+					<Enumeration label="UNKNOWN_DEVICE_COMMAND" value="12" />
+					<Enumeration label="UNKNOWN_DEVICE_PARAMETER" value="13" />
+					<Enumeration label="UNKNOWN_PARAM_ID" value="20" />
+					<Enumeration label="EA_DEF_NOT_FOUND" value="30" />
+					<Enumeration label="EA_DEF_ENABLED" value="31" />
+					<Enumeration label="MAX_EA_DEFS_REACHED" value="32" />
+					<Enumeration label="EA_INVALID_REQUEST" value="33" />
 					<Enumeration label="INVALID_VOLTAGE_NUM" value="100" />
 				</EnumerationList>
 			</EnumeratedParameterType>
 			<EnumeratedParameterType name="completion-failure-code">
-				<IntegerDataEncoding sizeInBits="32" />
+				<IntegerDataEncoding sizeInBits="8" />
 				<EnumerationList>
 					<Enumeration label="COMPLETION_ERROR_0" value="0" />
 					<Enumeration label="COMPLETION_ERROR_1" value="1" />
@@ -53,11 +61,13 @@
 			<Parameter parameterTypeRef="/dt/uint32" name="obt-coarse" />
 			<Parameter parameterTypeRef="/dt/uint24" name="obt-fine" />
 			<Parameter parameterTypeRef="PusTimeType" name="pus-time" />
-			<Parameter parameterTypeRef="/dt/uint32" name="hkid" />
+			<Parameter parameterTypeRef="/dt/uint32" name="spare" />
+			<Parameter parameterTypeRef="/dt/uint8" name="hkid" />
 			<Parameter parameterTypeRef="/dt/uint11" name="tc-ack-apid" />
 			<Parameter parameterTypeRef="/dt/uint14" name="tc-ack-seq" />
-			<Parameter parameterTypeRef="/dt/uint32" name="tc-ack-acceptance-failure-code" />
+			<Parameter parameterTypeRef="/dt/uint8" name="tc-ack-acceptance-failure-code" />
 			<Parameter parameterTypeRef="start-failure-code" name="tc-ack-start-failure-code" />
+			<Parameter parameterTypeRef="/dt/uint8" name="tc-ack-progress-failure-code" />
 			<Parameter parameterTypeRef="completion-failure-code" name="tc-ack-completion-failure-code" />
 		</ParameterSet>
 		<ContainerSet>
@@ -111,6 +121,7 @@
 							<FixedValue>-64</FixedValue>
 						</LocationInContainerInBits>
 					</ParameterRefEntry>
+					<ParameterRefEntry parameterRef="spare" />
 				</EntryList>
 				<BaseContainer containerRef="ccsds">
 					<RestrictionCriteria>
@@ -164,6 +175,18 @@
 					</RestrictionCriteria>
 				</BaseContainer>
 			</SequenceContainer>
+			<SequenceContainer name="pus-tc-ack-progress-failure">
+				<EntryList>
+					<ParameterRefEntry parameterRef="tc-ack-progress-failure-code" />
+				</EntryList>
+				<BaseContainer containerRef="pus-tc-ack">
+					<RestrictionCriteria>
+						<ComparisonList>
+							<Comparison parameterRef="subtype" comparisonOperator="==" value="6" />
+						</ComparisonList>
+					</RestrictionCriteria>
+				</BaseContainer>
+			</SequenceContainer>
 			<SequenceContainer name="pus-tc-ack-completion-failure">
 				<EntryList>
 					<ParameterRefEntry parameterRef="tc-ack-completion-failure-code" />
@@ -211,7 +234,7 @@
 							<FixedValue>-1</FixedValue>
 						</SizeInBits>
 						<ToBinaryTransformAlgorithm name="TimeBinaryEncoder">						
-							<AlgorithmText language="java"> org.yamcs.algo.TimeBinaryEncoder({type: CUC, epoch: UNIX, pfield: 0x2f, implicitPfield: false}) </AlgorithmText>
+							<AlgorithmText language="java"> org.yamcs.algo.TimeBinaryEncoder({type: CUC, epoch: UNIX, pField: 0x2f, implicitPField: false}) </AlgorithmText>
 						</ToBinaryTransformAlgorithm>
 					</BinaryDataEncoding>
 				</Encoding>
@@ -254,6 +277,7 @@
 						<ArgumentRefEntry argumentRef="type" />
 						<ArgumentRefEntry argumentRef="subtype" />
 						<ArgumentRefEntry argumentRef="source" />
+						<FixedValueEntry name="spare" binaryValue="00000000" sizeInBits="32" />
 					</EntryList>
 				</CommandContainer>
 				<VerifierSet>
@@ -275,11 +299,9 @@
 									Note that the errorCode is not made mandatory because we want this to run also for the response OK packets.
 									If the subtype.value is 2 we know it was an error so the errorCode has to be there.
 
-									The list here could be reduced to rcvdApid and sentSeq because sentApid is a command argument available right at the beginning
-									and the rcvdSeq is available when the rcvdApid is available.
-
-									sentSeq is coming from the post-processor via command history; if another command has just received an ack, we may get called with it
-									before having our sentSeq available. That is why the sentSeq has to be also mentioned in the list.
+									sentApid and sentSeq come from the post-processor via command history and identify the original
+									command. The Scheduled verifier below uses the separate wrapper request ID for onboard scheduling.
+									An acknowledgment may arrive before our history inputs, so both inputs are mandatory.
 								-->
 								<AncillaryData name="Yamcs:AlgorithmMandatoryInput">sentApid</AncillaryData>
 								<AncillaryData name="Yamcs:AlgorithmMandatoryInput">sentSeq</AncillaryData>
@@ -303,11 +325,10 @@
 								}
 							</AlgorithmText>
 							<InputSet>
-								<!-- the special /yamcs/cmd/arg namespace means that this is the value of an command argument -->
-								<InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
-
 								<!-- the special /yamcs/cmdHist/ namespace means that this is an entry in the command history.
-									In this case the command post-processor will send the sequence count generated before sending the command -->
+									The APID and sequence count identify the original command, including when it is embedded
+									in a scheduling wrapper. The Scheduled verifier uses the separate wrapper attributes. -->
+								<InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-apid" inputName="sentApid" />
 								<InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
 
 								<!-- the other references are normal TM parameters -->
@@ -390,7 +411,7 @@
 								org.yamcs.pus.Pus1Verifier({stage: 3, template: "{errorCode}"})
 							</AlgorithmText>
 							<InputSet>
-								<InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
+								<InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-apid" inputName="sentApid" />
 								<InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
 								<InputParameterInstanceRef parameterRef="tc-ack-apid" inputName="rcvdApid" />
 								<InputParameterInstanceRef parameterRef="tc-ack-seq" inputName="rcvdSeq" />
@@ -407,7 +428,7 @@
 								org.yamcs.pus.Pus1Verifier({stage: 7, template: "the completion error code is {errorCode}"})
 							</AlgorithmText>
 							<InputSet>
-								<InputParameterInstanceRef parameterRef="/yamcs/cmd/arg/apid" inputName="sentApid" />
+								<InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-apid" inputName="sentApid" />
 								<InputParameterInstanceRef parameterRef="/yamcs/cmdHist/ccsds-seqcount" inputName="sentSeq" />
 								<InputParameterInstanceRef parameterRef="tc-ack-apid" inputName="rcvdApid" />
 								<InputParameterInstanceRef parameterRef="tc-ack-seq" inputName="rcvdSeq" />

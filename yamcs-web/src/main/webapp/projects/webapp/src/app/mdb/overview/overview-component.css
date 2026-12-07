@@ -1,20 +1,5 @@
 /* =========================
-   Global Font (Roboto)
-========================= */
-
-:host {
-  font-family:
-    "Roboto",
-    system-ui,
-    -apple-system,
-    BlinkMacSystemFont,
-    "Segoe UI",
-    Arial,
-    sans-serif;
-}
-
-/* =========================
-   Summary Lists
+   Summary
 ========================= */
 
 .summary-list {
@@ -32,75 +17,294 @@
   margin: 0;
 }
 
-.system-version {
-  margin-bottom: 0.25rem;
+.section-title {
+  margin: 1.5rem 0 0.5rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.hint {
+  color: var(--y-hint-foreground, #666);
+}
+
+p.hint {
+  margin: 0 0 0.5rem;
+}
+
+.empty {
+  margin: 0.5rem 0;
+  color: var(--y-hint-foreground, #666);
 }
 
 /* =========================
-   Sections
-========================= */
-
-.system-section {
-  margin-top: 1em;
-  margin-bottom: 0.75rem;
-  padding-left: 1rem;
-}
-
-.system-name {
-  margin-bottom: 0.5em;
-}
-
-/* =========================
-   Table
+   Tables
 ========================= */
 
 .history-table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.6rem;
 }
 
 .history-table th,
 .history-table td {
-  padding: 0.3rem 0.4rem;
-  border: 1px solid #ccc;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--y-border-color, #ccc);
   vertical-align: top;
-  font-size: larger;
-}
-
-.history-table th {
-  background-color: #f5f5f5;
-  font-weight: 600;
   text-align: left;
 }
 
-.history-table tbody tr:hover {
-  background-color: #fafafa;
+.history-table th {
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.history-table tbody tr.selectable {
+  cursor: pointer;
+}
+
+.history-table tbody tr.selectable:hover {
+  background-color: var(--y-table-hover-background, #fafafa);
+}
+
+.history-table tbody tr.selected {
+  background-color: var(--y-active-background, #e8eefc);
+  font-weight: 600;
+}
+
+.numeric {
+  text-align: right !important;
+  font-variant-numeric: tabular-nums;
+}
+
+.nowrap {
+  white-space: nowrap;
 }
 
 .message-cell {
-  max-width: 500px;
-  word-wrap: break-word;
+  max-width: 560px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .message-cell a {
-  color: var(--ya-link-color, #1976d2);
-  text-decoration: none;
+  margin-left: 0.5rem;
 }
 
-.message-cell a:hover {
+.row-button,
+.link-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-button {
+  color: var(--y-accent, #1976d2);
   text-decoration: underline;
 }
 
+.row-button:focus-visible,
+.link-button:focus-visible,
+.chip:focus-visible {
+  outline: 2px solid var(--y-accent, #1976d2);
+  outline-offset: 2px;
+}
+
 /* =========================
-   Responsive
+   Filters
 ========================= */
 
-@media (max-width: 768px) {
-  .history-table {
-    font-size: 0.8rem;
-  }
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1rem;
+  margin-bottom: 0.5rem;
+}
 
+.filter-input {
+  flex: 1 1 16rem;
+  max-width: 24rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid var(--y-border-color, #ccc);
+  border-radius: 3px;
+  background: var(--y-background-color, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.filter-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.filter-field select {
+  padding: 0.25rem 0.4rem;
+  border: 1px solid var(--y-border-color, #ccc);
+  border-radius: 3px;
+  background: var(--y-background-color, #fff);
+  color: inherit;
+  font: inherit;
+}
+
+.chips {
+  display: inline-flex;
+  gap: 0.35rem;
+}
+
+.chip {
+  padding: 0.15rem 0.6rem;
+  border: 1px solid var(--y-border-color, #ccc);
+  border-radius: 999px;
+  background: none;
+  color: var(--change-color);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.chip.active {
+  border-color: var(--change-color);
+  box-shadow: inset 0 0 0 1px var(--change-color);
+  font-weight: 600;
+}
+
+.filter-count {
+  margin-left: auto;
+  color: var(--y-hint-foreground, #666);
+}
+
+/* =========================
+   Changes
+========================= */
+
+[data-change="added"] {
+  --change-color: var(--y-success-color, #2b7444);
+}
+
+[data-change="modified"] {
+  --change-color: var(--y-accent, #1976d2);
+}
+
+[data-change="removed"] {
+  --change-color: var(--y-error-color, #a3241a);
+}
+
+.mark-col {
+  width: 1.6rem;
+  text-align: center !important;
+}
+
+.mark {
+  color: var(--change-color);
+  font-family: monospace;
+  font-weight: 700;
+}
+
+.name-cell,
+.paths-cell,
+.path {
+  font-family: monospace;
+  overflow-wrap: anywhere;
+}
+
+.was {
+  margin-left: 0.5rem;
+  color: var(--y-hint-foreground, #666);
+}
+
+.paths-cell {
+  color: var(--y-hint-foreground, #666);
+}
+
+.detail-row > td {
+  border-top: 0;
+}
+
+.fields-table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.fields-table th,
+.fields-table td {
+  padding: 0.2rem 0.5rem 0.2rem 0;
+  border: 0;
+  border-bottom: 1px solid var(--y-border-color, #ccc);
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.fields-table th {
+  color: var(--y-hint-foreground, #666);
+  font-weight: 400;
+}
+
+.fields-table .path {
+  width: 30%;
+}
+
+.fields-table .before {
+  width: 35%;
+  color: var(--y-hint-foreground, #666);
+  text-decoration: line-through;
+}
+
+.fields-table .unset {
+  font-style: italic;
+  text-decoration: none;
+  color: var(--y-hint-foreground, #666);
+}
+
+.token {
+  display: inline-block;
+  margin: 0 0.4rem 0.15rem 0;
+  color: var(--change-color);
+  font-family: monospace;
+}
+
+.more {
+  display: flex;
+  gap: 1rem;
+  align-items: center;
+  margin: 0.5rem 0;
+}
+
+/* =========================
+   Notes and per-system history
+========================= */
+
+.notes {
+  margin: 0;
+  padding-left: 1.2rem;
+}
+
+.note-text {
+  margin-left: 0.5rem;
+  white-space: pre-wrap;
+}
+
+.system-section {
+  margin-bottom: 0.5rem;
+}
+
+.system-section > summary {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.3rem 0;
+  cursor: pointer;
+}
+
+.system-section > .history-table {
+  margin: 0.25rem 0 0.75rem;
+}
+
+@media (max-width: 768px) {
   .message-cell {
     max-width: 100%;
   }

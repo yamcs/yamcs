@@ -2,9 +2,13 @@
   <ya-instance-toolbar label="Mission database" />
 
   <ya-panel>
-    <ng-container *ngIf="mdb$ | async as mdb">
+    @if (loadError(); as error) {
+      <p class="empty">{{ error }}</p>
+    }
+
+    @if (mdb(); as mdb) {
       <!-- ======================
-           Summary Section
+           Summary
       ======================= -->
 
       <dl class="summary-list">
@@ -45,67 +49,306 @@
       </dl>
 
       <!-- ======================
-           Versions Section
+           Releases
       ======================= -->
 
-      <dl class="summary-list">
-        <dt>SpaceSystem Versions</dt>
-        <dd>
-          <div *ngFor="let system of mdb.spaceSystems; trackBy: trackByName" class="system-version">
-            <ng-container *ngIf="system.name !== 'yamcs'">
-              <strong>{{ system.name }}</strong>
-              : v{{ system.version }}
-            </ng-container>
-          </div>
-        </dd>
-      </dl>
+      <h2 class="section-title">Releases</h2>
+
+      @if (releases().length === 0) {
+        <p class="empty">This mission database carries no release history in its header.</p>
+      } @else {
+        <p class="hint">Select a release to see what changed in it.</p>
+        <table class="history-table releases">
+          <thead>
+            <tr>
+              <th>Version</th>
+              <th>Date</th>
+              <th>Summary</th>
+              <th>Authors</th>
+              <th class="numeric">Changes</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (release of releases(); track release.version) {
+              <tr
+                class="selectable"
+                [class.selected]="release.version === activeVersion()"
+                (click)="selectRelease(release.version)">
+                <td>
+                  <button
+                    type="button"
+                    class="row-button"
+                    [attr.aria-pressed]="release.version === activeVersion()"
+                    (click)="selectRelease(release.version); $event.stopPropagation()">
+                    {{ release.version }}
+                  </button>
+                </td>
+                <td class="nowrap">{{ release.date }}</td>
+                <td class="message-cell">
+                  @if (hasUrl(release.message)) {
+                    <span>{{ extractText(release.message!) }}</span>
+                    <a
+                      [href]="extractUrl(release.message!)"
+                      target="_blank"
+                      rel="noopener"
+                      (click)="$event.stopPropagation()">
+                      View diff
+                    </a>
+                  } @else {
+                    <span>{{ release.message }}</span>
+                  }
+                </td>
+                <td>{{ release.author }}</td>
+                <td class="numeric">{{ release.changeCount }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      }
 
       <!-- ======================
-           Changelog Section
+           Changes of the selected release
       ======================= -->
 
-      <dt>SpaceSystems Changelog History</dt>
+      @if (activeVersion(); as version) {
+        <h2 class="section-title">Changes in {{ version }}</h2>
 
-      <section *ngFor="let system of mdb.spaceSystems; trackBy: trackByName" class="system-section">
-        <ng-container class="system-name" *ngIf="system.name !== 'yamcs'">
-          <dt>{{ system.name }}</dt>
+        <div class="filters">
+          <input
+            type="search"
+            class="filter-input"
+            placeholder="Name, field or value"
+            aria-label="Search the changes"
+            [value]="query()"
+            (input)="setQuery($any($event.target).value)" />
 
-          <table class="history-table">
+          <label class="filter-field">
+            <span>Space system</span>
+            <select [value]="systemFilter()" (change)="setSystem($any($event.target).value)">
+              <option value="">All</option>
+              @for (option of systemOptions(); track option.qualifiedName) {
+                <option
+                  [value]="option.qualifiedName"
+                  [selected]="option.qualifiedName === systemFilter()">
+                  {{ option.name }} ({{ systemCounts()[option.qualifiedName] || 0 }})
+                </option>
+              }
+            </select>
+          </label>
+
+          <label class="filter-field">
+            <span>Kind</span>
+            <select [value]="kindFilter()" (change)="setKind($any($event.target).value)">
+              <option value="">All</option>
+              @for (kind of kindOptions(); track kind) {
+                <option [value]="kind" [selected]="kind === kindFilter()">
+                  {{ kindLabel(kind) }} ({{ kindCounts()[kind] || 0 }})
+                </option>
+              }
+            </select>
+          </label>
+
+          <span class="chips" role="group" aria-label="Kind of change">
+            @for (kind of changeKinds; track kind) {
+              <button
+                type="button"
+                class="chip"
+                [attr.data-change]="kind"
+                [class.active]="changeFilter() === kind"
+                [attr.aria-pressed]="changeFilter() === kind"
+                (click)="toggleChange(kind)">
+                {{ changeMarks[kind] }} {{ changeCounts()[kind] || 0 }} {{ kind }}
+              </button>
+            }
+          </span>
+
+          <span class="filter-count">{{ filtered().length }} shown</span>
+        </div>
+
+        @if (filtered().length === 0) {
+          <p class="empty">
+            No change matches.
+            <button type="button" class="link-button" (click)="clearFilters()">
+              Clear the filters
+            </button>
+          </p>
+        } @else {
+          <table class="history-table changes">
             <thead>
               <tr>
-                <th>Version</th>
+                <th class="mark-col"></th>
+                <th>Kind</th>
+                <th>Space system</th>
+                <th>Name</th>
+                <th>Changed fields</th>
+                <th>By</th>
                 <th>Date</th>
-                <th>Message</th>
-                <th>Author</th>
               </tr>
             </thead>
-
             <tbody>
-              <tr *ngFor="let history of system.history; trackBy: trackByVersion">
-                <td>{{ history.version }}</td>
-                <td>{{ history.date }}</td>
-
-                <td class="message-cell">
-                  <!-- With URL -->
-                  <ng-container *ngIf="hasUrl(history.message); else plainMessage">
-                    <a [href]="extractUrl(history.message)" target="_blank" rel="noopener">
-                      <span [innerHTML]="formatMessage(extractText(history.message))"></span>
-                      View Diff
-                    </a>
-                  </ng-container>
-
-                  <!-- Without URL -->
-                  <ng-template #plainMessage>
-                    <span [innerHTML]="formatMessage(history.message)"></span>
-                  </ng-template>
-                </td>
-
-                <td>{{ history.author }}</td>
-              </tr>
+              @for (change of visible(); track change.id) {
+                <tr [class.selectable]="change.fields.length > 0" (click)="toggle(change)">
+                  <td class="mark-col">
+                    <span
+                      class="mark"
+                      [attr.data-change]="change.change"
+                      [attr.title]="change.change">
+                      {{ changeMarks[change.change] }}
+                    </span>
+                  </td>
+                  <td class="nowrap">{{ kindLabel(change.kind) }}</td>
+                  <td class="nowrap">{{ change.system }}</td>
+                  <td class="name-cell">
+                    @if (parameterLink(change); as link) {
+                      <a
+                        class="ya-link"
+                        [routerLink]="['/mdb/parameters/', link]"
+                        [queryParams]="{ c: yamcs.context }"
+                        (click)="$event.stopPropagation()">
+                        {{ change.name }}
+                      </a>
+                    } @else {
+                      <span>{{ change.name }}</span>
+                    }
+                    @if (change.was) {
+                      <span class="was">was {{ change.was }}</span>
+                    }
+                  </td>
+                  <td class="paths-cell">
+                    @if (change.fields.length > 0) {
+                      <button
+                        type="button"
+                        class="row-button"
+                        [attr.aria-expanded]="isOpen(change)"
+                        (click)="toggle(change); $event.stopPropagation()">
+                        {{ isOpen(change) ? "▾" : "▸" }} {{ paths(change) }}
+                      </button>
+                    }
+                  </td>
+                  <td class="nowrap">{{ change.by }}</td>
+                  <td class="nowrap">{{ day(change.at) }}</td>
+                </tr>
+                @if (isOpen(change)) {
+                  <tr class="detail-row">
+                    <td></td>
+                    <td colspan="6">
+                      <table class="fields-table">
+                        <thead>
+                          <tr>
+                            <th>Field</th>
+                            <th>Before</th>
+                            <th>Now</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          @for (field of change.fields; track field.path) {
+                            <tr>
+                              <td class="path">{{ field.path }}</td>
+                              @if (listOf(field); as list) {
+                                <td colspan="2">
+                                  @for (entry of list.added; track entry) {
+                                    <span class="token" data-change="added">+ {{ entry }}</span>
+                                  }
+                                  @for (entry of list.removed; track entry) {
+                                    <span class="token" data-change="removed">− {{ entry }}</span>
+                                  }
+                                  @if (list.reordered) {
+                                    <span class="hint">order changed</span>
+                                  }
+                                </td>
+                              } @else {
+                                <td class="before" [class.unset]="isUnset(field.old)">
+                                  {{ value(field.old) }}
+                                </td>
+                                <td [class.unset]="isUnset(field.new)">{{ value(field.new) }}</td>
+                              }
+                            </tr>
+                          }
+                        </tbody>
+                      </table>
+                    </td>
+                  </tr>
+                }
+              }
             </tbody>
           </table>
-        </ng-container>
-      </section>
-    </ng-container>
+
+          @if (filtered().length > visible().length) {
+            <p class="more">
+              <button type="button" class="link-button" (click)="showMore()">Show more</button>
+              <span class="hint">{{ filtered().length - visible().length }} not shown</span>
+            </p>
+          }
+        }
+      }
+
+      <!-- ======================
+           Notes that are not change records
+      ======================= -->
+
+      @if (plainNotes().length > 0) {
+        <h2 class="section-title">Notes</h2>
+        <ul class="notes">
+          @for (note of plainNotes(); track $index) {
+            <li>
+              <strong>{{ note.system }}</strong>
+              <span class="note-text">{{ note.text }}</span>
+            </li>
+          }
+        </ul>
+      }
+
+      <!-- ======================
+           History as each space system records it
+      ======================= -->
+
+      @if (systemHistories().length > 0) {
+        <h2 class="section-title">History per space system</h2>
+        @for (system of systemHistories(); track system.qualifiedName) {
+          <details class="system-section">
+            <summary>
+              <strong>{{ system.name }}</strong>
+              @if (system.version) {
+                <span class="hint">{{ system.version }}</span>
+              }
+              <span class="hint">{{ system.history.length }} releases</span>
+              @if (system.authors.length > 0) {
+                <span class="hint">by {{ system.authors.join(", ") }}</span>
+              }
+            </summary>
+
+            <table class="history-table">
+              <thead>
+                <tr>
+                  <th>Version</th>
+                  <th>Date</th>
+                  <th>Message</th>
+                  <th>Author</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (history of system.history; track history.version) {
+                  <tr>
+                    <td>{{ history.version }}</td>
+                    <td class="nowrap">{{ history.date }}</td>
+                    <td class="message-cell">
+                      @if (hasUrl(history.message)) {
+                        <span>{{ extractText(history.message) }}</span>
+                        <a [href]="extractUrl(history.message)" target="_blank" rel="noopener">
+                          View diff
+                        </a>
+                      } @else {
+                        <span>{{ history.message }}</span>
+                      }
+                    </td>
+                    <td>{{ history.author }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </details>
+        }
+      }
+    }
   </ya-panel>
 </ya-instance-page>

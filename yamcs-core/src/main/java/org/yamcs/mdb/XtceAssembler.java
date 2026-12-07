@@ -123,6 +123,7 @@ import org.yamcs.xtce.OutputParameter;
 import org.yamcs.xtce.Parameter;
 import org.yamcs.xtce.ParameterEntry;
 import org.yamcs.xtce.ParameterInstanceRef;
+import org.yamcs.xtce.ParameterInstanceRef.InstanceRelativeTo;
 import org.yamcs.xtce.ParameterOrArgumentRef;
 import org.yamcs.xtce.ParameterType;
 import org.yamcs.xtce.ParameterValueChange;
@@ -346,6 +347,25 @@ public class XtceAssembler {
         }
         if (header.getDate() != null) {
             doc.writeAttribute("date", header.getDate());
+        }
+        // PIXXEL: the schema orders the header as AuthorSet, NoteSet, HistorySet
+        if (!header.getAuthorList().isEmpty()) {
+            doc.writeStartElement("AuthorSet");
+            for (String author : header.getAuthorList()) {
+                doc.writeStartElement("Author");
+                doc.writeCharacters(author);
+                doc.writeEndElement();
+            }
+            doc.writeEndElement();
+        }
+        if (!header.getNoteList().isEmpty()) {
+            doc.writeStartElement("NoteSet");
+            for (String note : header.getNoteList()) {
+                doc.writeStartElement("Note");
+                doc.writeCharacters(note);
+                doc.writeEndElement();
+            }
+            doc.writeEndElement();
         }
         if (!header.getHistoryList().isEmpty()) {
             doc.writeStartElement("HistorySet");
@@ -1018,7 +1038,9 @@ public class XtceAssembler {
             throws XMLStreamException {
         doc.writeStartElement(elementName);
         doc.writeAttribute(ATTR_PARAMETER_REF, getNameReference(pinstRef));
-        if (pinstRef.getInstance() != 0) {
+        // DynamicValue references without an instance use current-entry lookup on import.
+        // Preserve an explicit packet-start reference even when its index is zero.
+        if (pinstRef.getInstance() != 0 || pinstRef.getRelativeTo() == InstanceRelativeTo.PACKET_START_WITHIN_PACKET) {
             doc.writeAttribute("instance", Integer.toString(pinstRef.getInstance()));
         }
         if (!pinstRef.useCalibratedValue()) {
@@ -1246,7 +1268,7 @@ public class XtceAssembler {
             throws XMLStreamException {
         doc.writeStartElement("BinaryDataEncoding");
 
-        if (encoding.getType() == BinaryDataEncoding.Type.DYNAMIC && encoding.getDynamicSize() != null) {
+        if (encoding.getDynamicSize() != null) {
             writeIntegerValue(doc, ELEM_SIZE_IN_BITS, encoding.getDynamicSize());
         } else if (encoding.getType() == BinaryDataEncoding.Type.LEADING_SIZE) {
             // XTCE has no leading size for binary data (only for strings). Write it the way it is documented for
@@ -1260,11 +1282,7 @@ public class XtceAssembler {
             doc.writeEndElement();// DynamicValue
             doc.writeEndElement();// SizeInBits
         } else {
-            doc.writeStartElement(ELEM_SIZE_IN_BITS);
-            doc.writeStartElement("FixedValue");
-            doc.writeCharacters(Integer.toString(encoding.getSizeInBits()));
-            doc.writeEndElement();
-            doc.writeEndElement();// SizeInBits
+            writeIntegerValue(doc, ELEM_SIZE_IN_BITS, new FixedIntegerValue(encoding.getSizeInBits()));
         }
 
         if (encoding.getFromBinaryTransformAlgorithm() != null) {
@@ -1329,14 +1347,22 @@ public class XtceAssembler {
             doc.writeEndElement();
         }
         List<AncillaryData> l = nameDescription.getAncillaryData();
+        List<IntegerValue> sizes = List.of();
         if (nameDescription instanceof ArrayParameterType arrayType && arrayType.getSize() != null) {
+            sizes = arrayType.getSize();
+        } else if (nameDescription instanceof BinaryParameterType binaryType
+                && binaryType.getEncoding() instanceof BinaryDataEncoding encoding
+                && encoding.getDynamicSize() != null) {
+            sizes = List.of(encoding.getDynamicSize());
+        }
+        if (!sizes.isEmpty()) {
             l = l == null ? new ArrayList<>() : new ArrayList<>(l);
             // Derive markers from the references, also when exporting legacy or programmatically built types.
             // Never emit yamcs:aggregateMember: the older attribute format and its compatibility reader
             // (XtceStaxReader.isAggregateMemberReference) are scheduled for deprecation soon.
             l.removeIf(data -> AncillaryData.KEY_AGGREGATE_MEMBER.equals(data.getName()));
             Set<String> members = new LinkedHashSet<>();
-            for (IntegerValue size : arrayType.getSize()) {
+            for (IntegerValue size : sizes) {
                 if (size instanceof DynamicIntegerValue dynamic
                         && dynamic.getDynamicInstanceRef() instanceof AggregateMemberInstanceRef member) {
                     members.add(member.getName());
@@ -1581,7 +1607,7 @@ public class XtceAssembler {
             doc.writeAttribute(ATTR_PARAMETER_REF, getNameReference(((ParameterEntry) entry).getParameter()));
         } else if (entry instanceof ContainerEntry) {
             doc.writeStartElement("ContainerRefEntry");
-            doc.writeAttribute("containerRef", getNameReference(((ContainerEntry) entry).getContainer()));
+            doc.writeAttribute("containerRef", getNameReference(((ContainerEntry) entry).getRefContainer()));
         } else if (entry instanceof ArgumentEntry) {
             doc.writeStartElement("ArgumentRefEntry");
             doc.writeAttribute("argumentRef", ((ArgumentEntry) entry).getArgument().getName());

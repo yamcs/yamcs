@@ -1,21 +1,56 @@
+## Repository standards
+
+Follow [CONTRIBUTING.md](CONTRIBUTING.md). Its "Hard rules" apply to agents
+too. Before finishing any task:
+
+1. Run the "Validation before merge" steps for what you touched and report
+   the exact commands and results.
+2. Update the docs mapped in the "Docs" section in the same change. If none
+   needed updating, say so in your final message.
+3. Log any assumption you made in `docs/decisions-and-assumptions.md`.
+4. Cite spec clauses in code you write from a standard.
+5. When you open or update a PR, write its description using the template in
+   CONTRIBUTING "Workflow": a 2–5 bullet Summary of what changed and why, then
+   Testing with the exact commands and results. Keep it short and plain; no
+   file-by-file changelog. Don't invent issue or ticket numbers.
+
+Agent-only rules:
+
+- Working files that aren't product docs (scratch plans, manual-test notes,
+  helper scripts, venvs, run logs) go in `.claude/<topic>/` (gitignored), not
+  the system temp dir. Each such folder ignores `venv/` and `logs/`.
+- The code-review-graph CLI is `.venv/bin/code-review-graph` (not on PATH).
+  If the graph was built on another branch, run `.venv/bin/code-review-graph build`.
+- Mission-specific names (mission, MDB tooling, private repos) live only in
+  `CLAUDE.local.md` (gitignored, per developer). Read it if present. Tracked
+  files, commits, and PRs use generic terms ("the mission", "mission profile").
+- Embeddings are local only (`--embedding-provider local`). This is a
+  proprietary fork: never send code to a cloud embedding provider.
+
 <!-- code-review-graph MCP tools -->
 ## MCP Tools: code-review-graph
 
-**IMPORTANT: This project has a knowledge graph. ALWAYS use the
-code-review-graph MCP tools BEFORE using Grep/Glob/Read to explore
-the codebase.** The graph is faster, cheaper (fewer tokens), and gives
-you structural context (callers, dependents, test coverage) that file
-scanning cannot.
+**This project has a knowledge graph. Start with the code-review-graph
+MCP tools to narrow scope, then read the source.** The graph is cheaper than scanning files and
+gives you structural context (callers, dependents, test coverage) that file search cannot.
 
 ### When to use graph tools FIRST
 
-- **Exploring code**: `semantic_search_nodes_tool` or `query_graph_tool` instead of Grep
+- **Exploring code**: `semantic_search_nodes_tool(include_source=True, expand_neighbors=True)`
 - **Understanding impact**: `get_impact_radius_tool` instead of manually tracing imports
 - **Code review**: `detect_changes_tool` + `get_review_context_tool` instead of reading entire files
 - **Finding relationships**: `query_graph_tool` with callers_of/callees_of/imports_of/tests_for
 - **Architecture questions**: `get_architecture_overview_tool` + `list_communities_tool`
 
-Fall back to Grep/Glob/Read **only** when the graph doesn't cover what you need.
+### Verify in the source
+
+- Answer from `include_source=True, expand_neighbors=True`; read a file only if truncated.
+- Do not change code from graph output alone: for any non-trivial change,
+  read the implementation and the relevant tests before concluding.
+- Verify the exact source when touching behavior, database logic, migrations, retries, fallbacks,
+  recovery, or compatibility code.
+- When the graph and the source disagree, the source wins. The graph may be stale.
+- An empty graph result can mean "not indexed" or "not statically visible", not "does not exist".
 
 ### Key Tools
 
@@ -36,3 +71,4 @@ Fall back to Grep/Glob/Read **only** when the graph doesn't cover what you need.
 2. Use `detect_changes_tool` for code review.
 3. Use `get_affected_flows_tool` to understand impact.
 4. Use `query_graph_tool` pattern="tests_for" to check coverage.
+<!-- /code-review-graph MCP tools -->

@@ -39,19 +39,19 @@ public class CucTimeEncoderTest {
 
     @Test
     public void testExtendedPfield() {
-        // pfield1 0xAE = 0x2E with extension bit; pfield2 0x40 adds 1 basic time byte -> 5 basic + 2 fractional
+        // pfield1 0xAE = 0x2E with extension bit; pfield2 0x20 (bits 1-2 = 01) adds 1 basic time byte -> 5 basic + 2 fractional
         long t = Instant.parse("2018-07-06T11:41:18.284Z").toEpochMilli();
 
-        CucTimeEncoder implicit = new CucTimeEncoder(0xAE, 0x40, true);
+        CucTimeEncoder implicit = new CucTimeEncoder(0xAE, 0x20, true);
         assertEquals(7, implicit.getEncodedLength());
         byte[] b = new byte[7];
         assertEquals(7, implicit.encode(t, b, 0));
         assertEquals("005B3F555E48B4", StringConverter.arrayToHexString(b));
 
-        CucTimeEncoder explicit = new CucTimeEncoder(0xAE, 0x40, false);
+        CucTimeEncoder explicit = new CucTimeEncoder(0xAE, 0x20, false);
         assertEquals(9, explicit.getEncodedLength());
         byte[] b2 = new byte[9];
         assertEquals(9, explicit.encode(t, b2, 0));
-        assertEquals("AE40005B3F555E48B4", StringConverter.arrayToHexString(b2));
+        assertEquals("AE20005B3F555E48B4", StringConverter.arrayToHexString(b2));
     }
 }

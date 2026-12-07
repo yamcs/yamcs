@@ -235,9 +235,14 @@ public abstract class AbstractPacketPreprocessor implements PacketPreprocessor {
 
         switch (type) {
         case CUC:
-            int implicitPField = c.getInt("implicitPField", -1);
-            int implicitPFieldCont = c.getInt("implicitPFieldCont", -1);
-            timeDecoder = new CucTimeDecoder(implicitPField, implicitPFieldCont);
+            if (c.getBoolean("implicitPfield", true)) {
+                int pField = c.containsKey("pField") ? c.getInt("pField") : c.getInt("implicitPField", -1);
+                int pFieldCont = c.containsKey("pFieldCont")
+                        ? c.getInt("pFieldCont") : c.getInt("implicitPFieldCont", -1);
+                timeDecoder = new CucTimeDecoder(pField, pFieldCont);
+            } else {
+                timeDecoder = new CucTimeDecoder(-1);
+            }
             break;
         case CDS:
             timeDecoder = new CdsTimeDecoder(c.getInt("implicitPField", -1));

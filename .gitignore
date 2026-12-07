@@ -13,8 +13,27 @@ server.lock
 
 #Vscode
 .vscode
+.DS_Store
 
 # Flattened pom.xmls
 .flattened-pom.xml
+
 # Added by code-review-graph
 .code-review-graph/
+
+# Local AI assistants, MCP configuration, and code-review-graph artifacts
+.claude/
+.codex/
+.mcp.json
+.mcp.local.json
+CLAUDE.local.md
+.code-review-graph/
+/.venv/
+.claude
+
+# Python related
+venv/
+*.pyc
+__pycache__
+
+superpowers/

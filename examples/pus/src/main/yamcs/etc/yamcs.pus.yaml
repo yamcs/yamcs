@@ -8,6 +8,13 @@ services:
   - class: org.yamcs.parameter.SystemParametersService
     args:
       producers: ['jvm', 'fs']
+  - class: org.yamcs.time.TimeCorrelationService
+    name: tco0
+    args:
+       onboardDelay: 0.02
+       accuracy: 0.5
+       validity: 1.0
+       defaultTof: 0.001
   - class: org.yamcs.ProcessorCreatorService
     args: 
       name: "realtime"
@@ -65,7 +72,8 @@ dataLinks:
            type: CRC-16-CCIIT
         timeEncoding:
            type: CUC
-           epoch: UNIX
+           epoch: NONE
+        tcoService: tco0
 
   - name: tc_realtime
     class: org.yamcs.tctm.TcpTcDataLink
@@ -76,11 +84,22 @@ dataLinks:
     initialDelay: 2000
     commandPostprocessorClassName: org.yamcs.pus.PusCommandPostprocessor
     commandPostprocessorArgs:
+        spareBytes: 4
         errorDetection:
             type: CRC-16-CCIIT
         timeEncoding:
-            implicitPfield: false
-            pfield: 0x2f
+            implicitPField: false
+            pField: 0x2f
+        tcoService: tco0
+        # APID of the on-board scheduler (defaults to the original command's APID if omitted)
+        pus11Apid: 1
+        pus11:
+            subScheduleId:
+                bytes: 1
+                default: 0
+            groupId:
+                bytes: 1
+                default: 0
         pus22:
             subScheduleId:
                 bytes: 1
@@ -97,7 +116,23 @@ mdb:
   - type: "xtce"
     spec: "mdb/pus.xml"
   - type: "xtce"
+    spec: "mdb/pus2.xml"
+  - type: "xtce"
+    spec: "mdb/pus3.xml"
+  - type: "xtce"
     spec: "mdb/pus5.xml"
+  - type: "xtce"
+    spec: "mdb/pus9.xml"
+  - type: "xtce"
+    spec: "mdb/pus11.xml"
+  - type: "xtce"
+    spec: "mdb/pus12.xml"
+  - type: "xtce"
+    spec: "mdb/pus13.xml"
+  - type: "xtce"
+    spec: "mdb/pus14.xml"
+  - type: "xtce"
+    spec: "mdb/pus15.xml"
   - type: "xtce"
     spec: "mdb/pus17.xml"
   - type: "xtce"
@@ -105,7 +140,15 @@ mdb:
   - type: "xtce"
     spec: "mdb/pus20.xml"
   - type: "xtce"
+    spec: "mdb/pus21.xml"
+  - type: "xtce"
     spec: "mdb/pus22.xml"
+  - type: "xtce"
+    spec: "mdb/pus128.xml"
+  - type: "xtce"
+    spec: "mdb/pus130.xml"
+  - type: "xtce"
+    spec: "mdb/pus131.xml"
   - type: "xtce"
     spec: "mdb/landing.xml"
 

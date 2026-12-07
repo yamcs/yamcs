@@ -23,6 +23,15 @@ export interface NameDescription {
 export interface SpaceSystem extends NameDescription {
   version: string;
   history?: HistoryInfo[];
+  /**
+   * Authors named in the header of the space system (XTCE AuthorSet).
+   */
+  authors?: string[];
+  /**
+   * Notes in the header of the space system (XTCE NoteSet), as written
+   * in the file.
+   */
+  notes?: string[];
   sub: SpaceSystem[];
 }
 

@@ -25,6 +25,7 @@ public final class Constants {
     public static final String ELEM_HISTORY_SET = "HistorySet";
     public static final String ELEM_HISTORY = "History";
     public static final String ELEM_AUTHOR = "Author";
+    public static final String ELEM_NOTE = "Note"; // PIXXEL: header notes are read, not skipped
 
     public static final String ELEM_TELEMTRY_META_DATA = "TelemetryMetaData";
     public static final String ELEM_PARAMETER_TYPE_SET = "ParameterTypeSet";
