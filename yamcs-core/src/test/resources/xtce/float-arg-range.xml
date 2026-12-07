@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem xmlns="http://www.omg.org/spec/XTCE/20180204" name="FloatArgRangeTest">
+    <CommandMetaData>
+        <ArgumentTypeSet>
+            <FloatArgumentType name="speed32_t" sizeInBits="32">
+                <FloatDataEncoding sizeInBits="32" />
+                <ValidRangeSet>
+                    <ValidRange minInclusive="0" maxInclusive="0.2" />
+                </ValidRangeSet>
+            </FloatArgumentType>
+            <FloatArgumentType name="speed64_t" sizeInBits="64">
+                <FloatDataEncoding sizeInBits="64" />
+                <ValidRangeSet>
+                    <ValidRange minInclusive="0" maxInclusive="0.2" />
+                </ValidRangeSet>
+            </FloatArgumentType>
+        </ArgumentTypeSet>
+        <MetaCommandSet>
+            <MetaCommand name="cmd32">
+                <ArgumentList>
+                    <Argument name="speed" argumentTypeRef="speed32_t" initialValue="0.2" />
+                </ArgumentList>
+                <CommandContainer name="cmd32_container">
+                    <EntryList>
+                        <ArgumentRefEntry argumentRef="speed" />
+                    </EntryList>
+                </CommandContainer>
+            </MetaCommand>
+            <MetaCommand name="cmd64">
+                <ArgumentList>
+                    <Argument name="speed" argumentTypeRef="speed64_t" initialValue="0.2" />
+                </ArgumentList>
+                <CommandContainer name="cmd64_container">
+                    <EntryList>
+                        <ArgumentRefEntry argumentRef="speed" />
+                    </EntryList>
+                </CommandContainer>
+            </MetaCommand>
+        </MetaCommandSet>
+    </CommandMetaData>
+</SpaceSystem>

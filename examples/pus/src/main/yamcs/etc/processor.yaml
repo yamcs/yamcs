@@ -9,25 +9,22 @@
 realtime:
   services:
     - class: org.yamcs.StreamTmPacketProvider
-    - class: org.yamcs.pus.PusCommandReleaser
-      args:
-        apid: 1
-        timeEncoding:
-          implicitPfield: false
-          pfield: 0x2f
-        handlers:
-          # ST[05] is ground-station only: no on-board handler is registered, so
-          # TC[5,5/6/7] fall through to the TC stream and are radiated to the
-          # spacecraft. TM[5,1-4] are turned into Yamcs events by PusEventDecoder
-          # (see yamcs.<instance>.yaml services); TM[5,8] is decoded purely by XTCE.
-          - serviceType: 9
-            class: org.yamcs.pus.Pus9Service
-            args:
-              defaultRateExponent: 2
+    - class: org.yamcs.StreamTcCommandReleaser
     - class: org.yamcs.tctm.StreamParameterProvider
     - class: org.yamcs.algorithms.AlgorithmManager
     # implements provider of parameters from sys_param stream (these are collected and sent on this stream by SystemParametersService)
     - class: org.yamcs.parameter.LocalParameterManager
+    # makes the ST[20] on-board parameters (data source EXTERNAL1) editable via the web UI: editing a value sends a
+    # TC[20,3], followed by a TC[20,1] to report the new values (if reportAfterSet is true)
+    - class: org.yamcs.pus.PusParameterManager
+      dataSource: EXTERNAL1
+      aliasNamespace: PUS20_Parameter_ID
+      parameterIdMapping: /PUS20/parameter_id
+      parameterIdBits: 8
+      numberOfInstructionsBits: 8
+      setCommand: /PUS20/SET_PARAMETER_VALUES
+      reportAfterSet: true
+      reportCommand: /PUS20/REPORT_PARAMETER_VALUES
   config:
     generateEvents: true #generate events for errors in TM decoding and running algorithms
     subscribeAll: true
@@ -69,4 +66,3 @@ ArchiveRetrieval:
   services: 
     - class: org.yamcs.tctm.ReplayService
     - class: org.yamcs.algorithms.AlgorithmManager
-

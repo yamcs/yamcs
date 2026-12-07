@@ -19,6 +19,22 @@ public class ValidRangeChecker {
     }
 
     /**
+     * Same as {@link #checkFloatRange(FloatValidRange, double)} but for 32-bit values: the range limits are rounded to
+     * single precision before comparing, so that a limit such as 0.2 includes the float value parsed from "0.2".
+     */
+    public static boolean checkFloat32Range(FloatValidRange fvr, float x) {
+        float min = (float) fvr.getMin();
+        float max = (float) fvr.getMax();
+        if (!Float.isNaN(min) && (fvr.isMinInclusive() ? x < min : x <= min)) {
+            return false;
+        }
+        if (!Float.isNaN(max) && (fvr.isMaxInclusive() ? x > max : x >= max)) {
+            return false;
+        }
+        return true;
+    }
+
+    /**
      * checks that x is in the range and returns true if it is and false if it's not
      * 
      * @param vr
@@ -49,7 +65,7 @@ public class ValidRangeChecker {
         case UINT64:
             return checkFloatRange(fvr, UInt64Value.unsignedAsDouble(v.getUint64Value()));
         case FLOAT:
-            return checkFloatRange(fvr, v.getFloatValue());
+            return checkFloat32Range(fvr, v.getFloatValue());
         case DOUBLE:
             return checkFloatRange(fvr, v.getDoubleValue());
         default:

@@ -19,4 +19,17 @@ public class XtceLoadException extends RuntimeException {
         this.fileName = fileName;
     }
 
+    /**
+     * The file where the error occurred. This may be an included file rather than the top-level file.
+     */
+    public String getFileName() {
+        if (location != null && location.getSystemId() != null) {
+            return location.getSystemId();
+        }
+        return fileName;
+    }
+
+    public Location getLocation() {
+        return location;
+    }
 }

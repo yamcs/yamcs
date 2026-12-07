@@ -165,6 +165,7 @@ public class SecurityStore {
         systemPrivileges.add(SystemPrivilege.CommandOptions);
         systemPrivileges.add(SystemPrivilege.ControlAccess);
         systemPrivileges.add(SystemPrivilege.ControlActivities);
+        systemPrivileges.add(SystemPrivilege.ControlActivityTriggers);
         systemPrivileges.add(SystemPrivilege.ControlAlarms);
         systemPrivileges.add(SystemPrivilege.ControlArchiving);
         systemPrivileges.add(SystemPrivilege.ControlCommandClearances);
@@ -181,6 +182,7 @@ public class SecurityStore {
         systemPrivileges.add(SystemPrivilege.ManageParameterLists);
         systemPrivileges.add(SystemPrivilege.ModifyCommandHistory);
         systemPrivileges.add(SystemPrivilege.ReadActivities);
+        systemPrivileges.add(SystemPrivilege.ReadActivityTriggers);
         systemPrivileges.add(SystemPrivilege.ReadAlarms);
         systemPrivileges.add(SystemPrivilege.ReadCommandHistory);
         systemPrivileges.add(SystemPrivilege.ReadFileTransfers);
@@ -469,6 +471,28 @@ public class SecurityStore {
 
     public User getUserFromCache(String username) {
         return userCache.getUserFromCache(username);
+    }
+
+    /**
+     * Resolves the user on whose behalf work is done without a login, for example the owner of a scheduled activity.
+     * <p>
+     * The directory determines whether the user exists and is active. If the user logged in since the server started,
+     * the cached user is returned, because it also holds the roles and privileges granted by auth modules.
+     *
+     * @return the user, or null if the user does not exist or is not active
+     */
+    public User resolveUser(String username) {
+        if (systemUser.getName().equals(username)) {
+            return systemUser;
+        } else if (guestUser.getName().equals(username)) {
+            return guestUser.isActive() ? guestUser : null;
+        }
+        var user = directory.getUser(username);
+        if (user == null || !user.isActive()) {
+            return null;
+        }
+        var cachedUser = userCache.getUserFromCache(username);
+        return cachedUser != null ? cachedUser : user;
     }
 
     private boolean isReservedUsername(String username) {

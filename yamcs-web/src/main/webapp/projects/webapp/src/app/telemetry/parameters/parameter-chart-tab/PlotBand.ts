@@ -126,18 +126,18 @@ export class PlotBand extends LinePlot {
       for (let i = 0; i < data.length; i++) {
         const traceData = data[i];
         if (traceData.traceId === traceId) {
-          const samples = traceData.points || [];
-          for (let j = 0; j < samples.length; j++) {
-            const point = samples[j];
+          const series = traceData.points || [];
+          for (let j = 0; j < series.length; j++) {
+            const point = series[j];
             if (point.n === 0) {
               points.push({
                 x: point.time,
                 y: null,
               });
             } else {
-              const prevIsGap = j === 0 || samples[j - 1].n === 0;
+              const prevIsGap = j === 0 || series[j - 1].n === 0;
               const nextIsGap =
-                j === samples.length - 1 || samples[j + 1].n === 0;
+                j === series.length - 1 || series[j + 1].n === 0;
 
               let time: number;
               if (prevIsGap && !nextIsGap) {
