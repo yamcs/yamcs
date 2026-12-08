@@ -2,6 +2,7 @@ package org.yamcs.parameterarchive;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.never;
@@ -15,6 +16,8 @@ import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 
@@ -146,6 +149,54 @@ public class RealtimeArchiveFillerTest {
         filler.shutDown();
 
         verify(parameterArchive, times(1)).writeToArchive(any(PGSegment.class));
+    }
+
+    @Test
+    public void testConcurrentQueueCreation() throws Exception {
+        long firstTime = 1000;
+        long secondTime = 2000;
+        var firstValues = new BasicParameterList(IntArray.wrap(1), getParaList(firstTime));
+        var secondValues = new BasicParameterList(IntArray.wrap(2), getParaList(secondTime));
+        when(parameterGroupIdDb.getGroup(firstValues.getPids()))
+                .thenReturn(new ParameterGroupIdDb.ParameterGroup(1, firstValues.getPids()));
+        when(parameterGroupIdDb.getGroup(secondValues.getPids()))
+                .thenReturn(new ParameterGroupIdDb.ParameterGroup(2, secondValues.getPids()));
+        when(yamcsServer.getProcessor(anyString(), anyString())).thenReturn(processor);
+
+        var creatingFirstQueue = new CountDownLatch(1);
+        var finishFirstQueue = new CountDownLatch(1);
+        var fillerLock = new FillerLock();
+        // Pause the first queue mapping while another group inserts its queue.
+        when(parameterArchive.getFillerLock()).thenAnswer(invocation -> {
+            creatingFirstQueue.countDown();
+            assertTrue(finishFirstQueue.await(10, TimeUnit.SECONDS), "Second group did not create its queue");
+            return fillerLock;
+        }).thenReturn(fillerLock);
+
+        var filler = getFiller(1000);
+        filler.start();
+        var producers = Executors.newFixedThreadPool(2);
+        try {
+            var first = producers.submit(() -> filler.processParameters(firstTime, firstValues));
+            assertTrue(creatingFirstQueue.await(10, TimeUnit.SECONDS), "First group did not start creating its queue");
+            producers.submit(() -> filler.processParameters(secondTime, secondValues)).get(10, TimeUnit.SECONDS);
+            finishFirstQueue.countDown();
+            first.get(10, TimeUnit.SECONDS);
+        } finally {
+            finishFirstQueue.countDown();
+            producers.shutdownNow();
+            try {
+                assertTrue(producers.awaitTermination(10, TimeUnit.SECONDS), "Producers did not stop");
+            } finally {
+                filler.shutDown();
+            }
+        }
+
+        var written = ArgumentCaptor.forClass(PGSegment.class);
+        verify(parameterArchive, times(2)).writeToArchive(written.capture());
+        var groupStartTimes = written.getAllValues().stream()
+                .collect(Collectors.toMap(PGSegment::getParameterGroupId, PGSegment::getSegmentStart));
+        assertEquals(Map.of(1, firstTime, 2, secondTime), groupStartTimes);
     }
 
     /**

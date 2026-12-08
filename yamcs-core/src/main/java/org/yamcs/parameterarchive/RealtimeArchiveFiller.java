@@ -4,10 +4,10 @@ import static org.yamcs.parameterarchive.ParameterArchive.getInterval;
 
 import java.util.ArrayList;
 import java.util.Collections;
-import java.util.HashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -49,7 +49,7 @@ public class RealtimeArchiveFiller extends AbstractArchiveFiller {
     Processor realtimeProcessor;
     int subscriptionId;
     ExecutorService executor;
-    Map<Integer, DataQueue> queues = new HashMap<>();
+    private final ConcurrentMap<Integer, DataQueue> queues = new ConcurrentHashMap<>();
     private YamcsServer yamcsServer;
 
     // Maximum time to wait for new data before flushing to archive
