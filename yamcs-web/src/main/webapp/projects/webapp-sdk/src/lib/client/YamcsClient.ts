@@ -1880,9 +1880,13 @@ export default class YamcsClient implements HttpHandler {
     return (await response.json()) as SpaceSystem;
   }
 
-  async exportSpaceSystem(instance: string, qualifiedName: string) {
+  getSpaceSystemDownloadURL(instance: string, qualifiedName: string) {
     const encodedName = encodeURIComponent(qualifiedName);
-    const url = `${this.apiUrl}/mdb/${instance}/space-systems/${encodedName}:exportXTCE`;
+    return `${this.apiUrl}/mdb/${instance}/space-systems/${encodedName}:exportXTCE`;
+  }
+
+  async exportSpaceSystem(instance: string, qualifiedName: string) {
+    const url = this.getSpaceSystemDownloadURL(instance, qualifiedName);
     const response = await this.doFetch(url);
     return await response.text();
   }

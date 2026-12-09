@@ -6,6 +6,14 @@ The MDB module within the Yamcs UI provides a set of views on the Mission Databa
 The MDB Module is always visited for a specific Yamcs instance. The MDB for an instance aggregates the content of the entire MDB loader tree for that instance.
 
 
+Overview
+--------
+
+The Overview page shows the number of items in the MDB, and lists its space systems with their version.
+
+The detail page of a space system shows its description, version, history and subsystems. The history comes from the ``HistorySet`` of an XTCE header, or from the ChangeLog sheet of a spreadsheet. The messages may contain Markdown. The space system, including its subsystems, can be exported to an XTCE file via a button in the toolbar.
+
+
 Parameters
 ----------
 

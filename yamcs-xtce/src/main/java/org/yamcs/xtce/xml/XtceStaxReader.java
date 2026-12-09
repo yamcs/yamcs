@@ -337,7 +337,7 @@ public class XtceStaxReader extends AbstractStaxReader {
     }
 
     /**
-     * Extraction of the Header section Current implementation does nothing, just skips whole section
+     * Extraction of the Header section. The authors and notes are skipped.
      * 
      * @param spaceSystem
      * 
@@ -366,8 +366,27 @@ public class XtceStaxReader extends AbstractStaxReader {
             } else if (isStartElementWithName(ELEM_NOTE_SET)) {
                 skipXtceSection(ELEM_NOTE_SET);
             } else if (isStartElementWithName(ELEM_HISTORY_SET)) {
-                skipXtceSection(ELEM_HISTORY_SET);
+                readHistorySet(h);
             } else if (isEndElementWithName(ELEM_HEADER)) {
+                return;
+            } else {
+                logUnknown();
+            }
+        }
+    }
+
+    private void readHistorySet(Header header) throws XMLStreamException {
+        log.trace(ELEM_HISTORY_SET);
+        checkStartElementPreconditions();
+
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName(ELEM_HISTORY)) {
+                String message = readStringBetweenTags(ELEM_HISTORY).strip();
+                if (!message.isEmpty()) {
+                    header.addHistory(new History(message));
+                }
+            } else if (isEndElementWithName(ELEM_HISTORY_SET)) {
                 return;
             } else {
                 logUnknown();

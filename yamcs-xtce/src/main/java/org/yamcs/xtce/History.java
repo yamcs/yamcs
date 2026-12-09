@@ -5,7 +5,7 @@ import java.io.Serializable;
 /**
  * Capture creation or change history of document.
  *
- * DIFFERS_FROM_XTCE XTCE only has one string-field.
+ * DIFFERS_FROM_XTCE XTCE only has one free-form string field. Entries read from XTCE have only the message set.
  */
 public class History implements Serializable, Comparable<History> {
 
@@ -27,6 +27,13 @@ public class History implements Serializable, Comparable<History> {
         this.author = author;
     }
 
+    /**
+     * Creates an entry consisting only of a free-form message
+     */
+    public History(String message) {
+        this.message = message;
+    }
+
     public String getVersion() {
         return version;
     }
@@ -45,12 +52,19 @@ public class History implements Serializable, Comparable<History> {
 
     @Override
     public String toString() {
+        if (version == null) {
+            return message;
+        }
         return version + "; " + date + (message != null ? "; " + message : "");
     }
 
     @Override
     public int compareTo(History o) {
         if (o == null) return 1;
+        if (version == null || o.version == null) {
+            // entries without version are equivalent, such that a stable sort preserves their order
+            return Boolean.compare(version != null, o.version != null);
+        }
         String[] parts = version.split("\\.");
         String[] oparts = o.version.split("\\.");
         int len = Math.max(parts.length, oparts.length);
