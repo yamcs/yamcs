@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem name="History" xmlns="http://www.omg.org/spec/XTCE/20180204">
+    <Header validationStatus="Working" version="1.2" date="2026-12-04">
+        <AuthorSet>
+            <Author>Someone</Author>
+        </AuthorSet>
+        <HistorySet>
+            <History>1.2; 2026-12-04; see https://example.com/?a=1&amp;b=2</History>
+            <History>
+                Initial version
+            </History>
+            <History/>
+        </HistorySet>
+    </Header>
+</SpaceSystem>

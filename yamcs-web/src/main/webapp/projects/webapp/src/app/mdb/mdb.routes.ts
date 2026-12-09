@@ -15,6 +15,7 @@ import { ParameterTypesComponent } from './parameter-types/parameter-type-list/p
 import { ParameterTypeComponent } from './parameter-types/parameter-type/parameter-type.component';
 import { ParameterListComponent } from './parameters/parameter-list/parameter-list.component';
 import { ParameterComponent } from './parameters/parameter/parameter.component';
+import { SystemComponent } from './systems/system/system.component';
 
 export const ROUTES: Routes = [
   {
@@ -75,6 +76,10 @@ export const ROUTES: Routes = [
       {
         path: 'parameter-types/:qualifiedName',
         component: ParameterTypeComponent,
+      },
+      {
+        path: 'systems/:qualifiedName',
+        component: SystemComponent,
       },
       {
         path: 'ext',

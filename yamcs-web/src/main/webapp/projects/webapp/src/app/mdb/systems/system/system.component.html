@@ -1,0 +1,76 @@
+@if (system$ | async; as system) {
+  <ya-instance-page>
+    <ya-instance-toolbar>
+      <ng-template ya-instance-toolbar-label>
+        @if (system.qualifiedName | spaceSystemName; as parentName) {
+          <a
+            [routerLink]="['/mdb/systems', parentName]"
+            [queryParams]="{ c: yamcs.context }"
+            class="ya-link ya-header-link">
+            {{ parentName }}
+          </a>
+        }
+        /{{ system.name }}
+        <ya-title-copy [text]="system.qualifiedName" />
+      </ng-template>
+
+      <a mat-button color="primary" [href]="getExportURL(system)" download>
+        <mat-icon>download</mat-icon>
+        Export XTCE
+      </a>
+    </ya-instance-toolbar>
+
+    <ya-panel>
+      <dl class="dl-horizontal no-lead">
+        <dt>Version</dt>
+        <dd>{{ system.version || "-" }}</dd>
+
+        @for (alias of system.alias; track alias) {
+          <dt>{{ alias.namespace }}</dt>
+          <dd>{{ alias.name }}</dd>
+        }
+
+        <dt>Short description</dt>
+        <dd>{{ system.shortDescription || "-" }}</dd>
+
+        <dt>Long description</dt>
+        <dd>
+          @if (system.longDescription) {
+            <app-markdown [text]="system.longDescription" />
+          } @else {
+            -
+          }
+        </dd>
+      </dl>
+
+      @if (system.history?.length) {
+        <h4>History</h4>
+        <table yaDataTable class="expand">
+          <tr>
+            @if (isStructuredHistory(system)) {
+              <th>Version</th>
+              <th>Date</th>
+              <th>Author</th>
+            }
+            <th class="expand">Message</th>
+          </tr>
+          @for (entry of system.history; track $index) {
+            <tr>
+              @if (isStructuredHistory(system)) {
+                <td>{{ entry.version || "-" }}</td>
+                <td class="nowrap">{{ entry.date || "-" }}</td>
+                <td>{{ entry.author || "-" }}</td>
+              }
+              <td><app-markdown [text]="entry.message || '-'" /></td>
+            </tr>
+          }
+        </table>
+      }
+
+      @if (system.sub?.length) {
+        <h4>Subsystems</h4>
+        <app-system-table [systems]="system.sub" />
+      }
+    </ya-panel>
+  </ya-instance-page>
+}

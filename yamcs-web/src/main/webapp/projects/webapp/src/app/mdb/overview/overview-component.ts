@@ -5,10 +5,11 @@ import {
   WebappSdkModule,
   YamcsService,
 } from '@yamcs/webapp-sdk';
+import { SystemTableComponent } from '../systems/system-table/system-table.component';
 
 @Component({
   templateUrl: './overview-component.html',
-  imports: [WebappSdkModule],
+  imports: [SystemTableComponent, WebappSdkModule],
 })
 export class OverviewComponent {
   mdb$: Promise<MissionDatabase>;

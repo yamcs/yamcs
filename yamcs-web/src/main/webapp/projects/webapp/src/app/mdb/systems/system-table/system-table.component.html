@@ -1,0 +1,20 @@
+<table yaDataTable class="expand">
+  <tr>
+    <th>Name</th>
+    <th>Version</th>
+    <th class="expand">Description</th>
+  </tr>
+  @for (system of rows(); track system.qualifiedName) {
+    <tr>
+      <td class="nowrap">
+        <a
+          [routerLink]="['/mdb/systems', system.qualifiedName]"
+          [queryParams]="{ c: yamcs.context }">
+          {{ system.qualifiedName }}
+        </a>
+      </td>
+      <td class="nowrap">{{ system.version || "-" }}</td>
+      <td>{{ system.shortDescription || "-" }}</td>
+    </tr>
+  }
+</table>
