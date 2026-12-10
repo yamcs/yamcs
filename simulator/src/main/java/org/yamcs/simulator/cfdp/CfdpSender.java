@@ -169,7 +169,10 @@ public class CfdpSender {
 
     private void startEofSender() {
         eofAckCount = 0;
-        eofSenderFuture = executor.scheduleAtFixedRate(this::sendEof, 0, 2000, TimeUnit.MILLISECONDS);
+        // send the first EOF immediately (we are on the executor thread) such that it is not overtaken by a
+        // late run of the data sender which would send the NAKed segments before the EOF
+        sendEof();
+        eofSenderFuture = executor.scheduleAtFixedRate(this::sendEof, 2000, 2000, TimeUnit.MILLISECONDS);
     }
 
     public void processCfdp(ByteBuffer buffer) {
