@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Queue;
@@ -23,6 +24,7 @@ import org.yamcs.yarch.protobuf.Db.Event;
 public class CfsEventDecoderTest {
 
     static final int MSG_ID = 0x0808;
+    static final int HEADER_SIZE = 16;
 
     CfsEventDecoder decoder;
     Queue<Event> eventQueue;
@@ -34,14 +36,21 @@ public class CfsEventDecoderTest {
         eventQueue = EventProducerFactory.getMockupQueue();
         eventQueue.clear();
 
-        decoder = new CfsEventDecoder();
-        YConfiguration config = YConfiguration.wrap(Map.of(
+        decoder = makeDecoder(Map.of());
+    }
+
+    private CfsEventDecoder makeDecoder(Map<String, Object> extraArgs) throws Exception {
+        Map<String, Object> args = new HashMap<>(Map.of(
                 "msgIds", List.of(MSG_ID),
                 "streams", List.of("tm_realtime"),
                 "byteOrder", "BIG_ENDIAN",
                 "appNameMax", 20,
                 "eventMsgMax", 122));
-        decoder.init("test-instance", "CfsEventDecoder", config);
+        args.putAll(extraArgs);
+        CfsEventDecoder d = new CfsEventDecoder();
+        YConfiguration config = d.getSpec().validate(YConfiguration.wrap(args));
+        d.init("test-instance", "CfsEventDecoder", config);
+        return d;
     }
 
     private Tuple makeTuple(byte[] packet) {
@@ -53,13 +62,18 @@ public class CfsEventDecoderTest {
     }
 
     private byte[] makePacket(int length, String app, int eventId, int eventType, int processorId, String msg) {
+        return makePacket(HEADER_SIZE, length, app, eventId, eventType, processorId, msg);
+    }
+
+    private byte[] makePacket(int headerSize, int length, String app, int eventId, int eventType, int processorId,
+            String msg) {
         ByteBuffer buf = ByteBuffer.allocate(length);
         buf.putShort(0, (short) MSG_ID);
         buf.putShort(4, (short) (length - 7)); // CCSDS packet length field
-        buf.position(16);
+        buf.position(headerSize);
         byte[] appBytes = app.getBytes(StandardCharsets.US_ASCII);
         buf.put(appBytes);
-        buf.position(16 + 20);
+        buf.position(headerSize + 20);
         buf.putShort((short) eventId);
         buf.putShort((short) eventType);
         buf.putInt(0); // spacecraftId
@@ -70,7 +84,7 @@ public class CfsEventDecoderTest {
 
     @Test
     public void testValidPacket() {
-        byte[] packet = makePacket(16 + 20 + 12 + 5, "EVS", 42, 3, 1, "hello");
+        byte[] packet = makePacket(HEADER_SIZE + 20 + 12 + 5, "EVS", 42, 3, 1, "hello");
         decoder.onTuple(null, makeTuple(packet));
 
         assertEquals(1, eventQueue.size());
@@ -78,6 +92,20 @@ public class CfsEventDecoderTest {
         assertEquals(EventSeverity.ERROR, ev.getSeverity());
         assertEquals("EVID42", ev.getType());
         assertEquals("/CFS/CPU1/EVS", ev.getSource());
+        assertEquals("hello", ev.getMessage());
+    }
+
+    @Test
+    public void testLegacyHeaderSize() throws Exception {
+        CfsEventDecoder legacyDecoder = makeDecoder(Map.of("headerSize", 12));
+        byte[] packet = makePacket(12, 12 + 20 + 12 + 5, "EVS", 42, 4, 2, "hello");
+        legacyDecoder.onTuple(null, makeTuple(packet));
+
+        assertEquals(1, eventQueue.size());
+        Event ev = eventQueue.poll();
+        assertEquals(EventSeverity.CRITICAL, ev.getSeverity());
+        assertEquals("EVID42", ev.getType());
+        assertEquals("/CFS/CPU2/EVS", ev.getSource());
         assertEquals("hello", ev.getMessage());
     }
 
@@ -98,7 +126,7 @@ public class CfsEventDecoderTest {
     public void testTruncatedPacketGeneratesWarningEvent() {
         // structurally decodable, but 5 bytes shorter than the length
         // declared in the CCSDS primary header
-        byte[] packet = makePacket(16 + 20 + 12 + 5, "EVS", 42, 1, 1, "hello");
+        byte[] packet = makePacket(HEADER_SIZE + 20 + 12 + 5, "EVS", 42, 1, 1, "hello");
         ByteBuffer.wrap(packet).putShort(4, (short) (packet.length - 7 + 5));
         decoder.onTuple(null, makeTuple(packet));
 

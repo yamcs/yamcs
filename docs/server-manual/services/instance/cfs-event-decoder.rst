@@ -35,6 +35,7 @@ This service is defined in :file:`etc/yamcs.{instance}.yaml`. Example:
           charset: US-ASCII
           appNameMax: 20
           eventMsgMax: 122
+          headerSize: 16
           streams:
             - tm_realtime
 
@@ -56,6 +57,9 @@ appNameMax (integer):
 
 eventMsgMax (integer):
     The size of the event message string in bytes. Default: ``122``
+
+headerSize (integer):
+    The size in bytes of the telemetry header (``CFE_MSG_TelemetryHeader_t``) preceding the event payload. Since cFE 7.0 (Caelum) the header is padded to 16 bytes so that the payload is 32-bit aligned. Set to ``12`` for older cFE versions (or for builds that use a custom header layout without the padding). Default: ``16``
 
 streams ([string]):
     The streams to process for events. Not required. If no stream is provided, all telemetry streams of type ``tm`` are used (these are configured in the instance configuration file under the ``streamConfig`` section).

@@ -56,8 +56,10 @@ public class CfsEventDecoder extends AbstractYamcsService implements StreamSubsc
     Charset charset;
     Integer appNameMax;
     Integer eventMsgMax;
+    // size of CFE_MSG_TelemetryHeader_t
+    int headerSize;
 
-    // 16 bytes header + appNameMax + eventId(2) + eventType(2) + spacecraftId(4) + processorId(4)
+    // headerSize + appNameMax + eventId(2) + eventType(2) + spacecraftId(4) + processorId(4)
     int minPacketLength;
 
     @Override
@@ -69,6 +71,7 @@ public class CfsEventDecoder extends AbstractYamcsService implements StreamSubsc
         spec.addOption("charset", OptionType.STRING);
         spec.addOption("appNameMax", OptionType.INTEGER).withDefault(20);
         spec.addOption("eventMsgMax", OptionType.INTEGER).withDefault(122);
+        spec.addOption("headerSize", OptionType.INTEGER).withDefault(16);
 
         return spec;
     }
@@ -79,10 +82,13 @@ public class CfsEventDecoder extends AbstractYamcsService implements StreamSubsc
 
         appNameMax = config.getInt("appNameMax");
         eventMsgMax = config.getInt("eventMsgMax");
-        minPacketLength =
-            16 // CFE_MSG_TelemetryHeader_t
-            + 12 // CFE_EVS_PacketID_t
-            + appNameMax;
+        headerSize = config.getInt("headerSize");
+        if (headerSize < 6) {
+            throw new ConfigurationException("headerSize must be at least 6 (the CCSDS primary header size)");
+        }
+        minPacketLength = headerSize
+                + appNameMax
+                + 12; // eventId(2) + eventType(2) + spacecraftId(4) + processorId(4)
 
         if (config.containsKey("streams")) {
             streamNames = config.getList("streams");
@@ -175,7 +181,7 @@ public class CfsEventDecoder extends AbstractYamcsService implements StreamSubsc
 
         ByteBuffer buf = ByteBuffer.wrap(packet);
         buf.order(byteOrder);
-        buf.position(16); // skip CFE_MSG_TelemetryHeader_t
+        buf.position(headerSize); // skip CFE_MSG_TelemetryHeader_t
         String app = decodeString(buf, appNameMax);
         int eventId = buf.getShort();
         int eventType = buf.getShort();
