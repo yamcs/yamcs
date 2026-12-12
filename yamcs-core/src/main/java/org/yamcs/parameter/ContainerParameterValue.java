@@ -1,5 +1,8 @@
 package org.yamcs.parameter;
 
+import java.util.Collections;
+import java.util.List;
+
 import org.yamcs.xtce.Parameter;
 import org.yamcs.xtce.SequenceEntry;
 
@@ -21,6 +24,9 @@ public class ContainerParameterValue extends ParameterValue {
 
     int bitSize;
 
+    // only set when requested through ContainerProcessingOptions
+    List<MemberLocation> memberLocations;
+
     public ContainerParameterValue(Parameter def, int startOffset, int bitOffset) {
         super(def);
         this.startOffset = startOffset;
@@ -33,6 +39,7 @@ public class ContainerParameterValue extends ParameterValue {
         this.bitOffset = cpv.bitOffset;
         this.startOffset = cpv.startOffset;
         this.bitSize = cpv.bitSize;
+        this.memberLocations = cpv.memberLocations;
     }
     
     public int getAbsoluteBitOffset() {
@@ -64,6 +71,34 @@ public class ContainerParameterValue extends ParameterValue {
 
     public void setSequenceEntry(SequenceEntry entry) {
         this.entry = entry;
+    }
+
+    /**
+     * Returns the bit locations of all aggregate members and array elements (recursively) of this value.
+     * <p>
+     * This is only populated when the extraction was done with
+     * {@link org.yamcs.mdb.ContainerProcessingOptions#setRecordMemberLocations(boolean)} enabled, otherwise an empty
+     * list is returned.
+     */
+    public List<MemberLocation> getMemberLocations() {
+        return memberLocations == null ? Collections.emptyList() : memberLocations;
+    }
+
+    public void setMemberLocations(List<MemberLocation> memberLocations) {
+        this.memberLocations = memberLocations;
+    }
+
+    /**
+     * Location of an aggregate member or array element within the packet.
+     *
+     * @param path
+     *            member path relative to the parameter, for example {@code .a[2].b}
+     * @param location
+     *            absolute location in bits, within the full packet
+     * @param size
+     *            size in bits
+     */
+    public record MemberLocation(String path, int location, int size) {
     }
 
 }
