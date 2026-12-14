@@ -46,6 +46,25 @@ services:
          id: 7
      senderFaultHandlers:
        AckLimitReached: suspend
+  # Ground model of the on-board PUS ST[11] time-based schedule: plan commands at any time,
+  # synchronise them with the on-board schedule at AOS, follow their execution from the
+  # PUS ST[1] reports (realtime and dumped after LOS).
+  - class: org.yamcs.obsched.OnboardSchedulerService
+    name: obsched
+    args:
+      adapter: pus11
+      adapterArgs:
+        realtimeStream: tm_realtime
+        dumpStreams: [tm_dump]
+        # same as the timeEncoding of the command post-processor
+        epoch: UNIX
+        # names of the failure codes of the TM[1,x] reports, for the messages
+        failureCodeTypes:
+          start: /PUS/start-failure-code
+          completion: /PUS/completion-failure-code
+        # same as the pus11 defaults of the command post-processor
+        defaultSubScheduleId: 1
+        defaultGroupId: 1
   - class: org.yamcs.pus.PusEventDecoder
     args: 
         eventIdParameter: /PUS5/event_id
@@ -98,6 +117,13 @@ dataLinks:
             implicitPfield: false
             pfield: 0x2f
             epoch: UNIX
+        pus11:
+            subScheduleId:
+                bytes: 1
+                default: 1
+            groupId:
+                bytes: 1
+                default: 1
         pus22:
             subScheduleId:
                 bytes: 1
@@ -117,6 +143,8 @@ mdb:
     spec: "mdb/pus5.xml"
   - type: "xtce"
     spec: "mdb/pus15.xml"
+  - type: "xtce"
+    spec: "mdb/pus11.xml"
   - type: "xtce"
     spec: "mdb/pus17.xml"
   - type: "xtce"
