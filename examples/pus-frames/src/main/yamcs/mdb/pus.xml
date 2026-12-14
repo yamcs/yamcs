@@ -10,7 +10,19 @@
 				<EnumerationList>
 					<Enumeration label="INVALID_PUS_SUBTYPE" value="1" />
 					<Enumeration label="NOT_IMPLEMENTED" value="2" />
-					<Enumeration label="INVALID_EVENT_ID" value="3" />
+					<Enumeration label="MAX_SUBSCHEDULES_REACHED" value="3" />
+					<Enumeration label="UNKNOWN_GROUP" value="4" />
+					<Enumeration label="MAX_GROUPS_REACHED" value="5" />
+					<Enumeration label="GROUP_HAS_ACTIVITIES" value="6" />
+					<Enumeration label="GROUP_EXISTS" value="7" />
+					<Enumeration label="EVENT_ACTION_EXISTS" value="8" />
+					<Enumeration label="UNKNOWN_EVENT_ACTION" value="9" />
+					<Enumeration label="EVENT_ACTION_ENABLED" value="10" />
+					<Enumeration label="MAX_EVENT_ACTIONS_REACHED" value="11" />
+					<Enumeration label="UNKNOWN_PARAMETER" value="12" />
+					<Enumeration label="INVALID_REQUEST" value="13" />
+					<Enumeration label="UNKNOWN_PACKET_STORE" value="14" />
+					<Enumeration label="NO_DOWNLINK" value="15" />
 					<Enumeration label="INVALID_VOLTAGE_NUM" value="100" />
 				</EnumerationList>
 			</EnumeratedParameterType>
@@ -23,6 +35,7 @@
 					<Enumeration label="INVALID_EVENT_ID" value="3" />
 					<Enumeration label="SCHEDULE_TIME_IN_THE_PAST" value="4" />
 					<Enumeration label="SCHEDULE_POSITION_IN_THE_PAST" value="5" />
+					<Enumeration label="DUMP_ABORTED_BY_LOS" value="6" />
 				</EnumerationList>
 			</EnumeratedParameterType>
 		<AbsoluteTimeParameterType name="PusTimeType">

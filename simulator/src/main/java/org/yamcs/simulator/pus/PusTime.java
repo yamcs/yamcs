@@ -115,20 +115,14 @@ public class PusTime implements Comparable<PusTime> {
         return this.compareTo(other) > 0;
     }
 
+    /**
+     * @return this time shifted by the given number of milliseconds, which may be negative
+     */
     public PusTime shiftByMillis(int timeShiftMillis) {
-        long shiftNanos = timeShiftMillis * 1_000_000L;
-        long fractionalShift = (shiftNanos * MAX_FRACTIONAL_PART) / NANOS_IN_SEC;
-        long newFractionalTime = this.fractionalTime + fractionalShift;
-        int carryOverSeconds = 0;
-
-        if (newFractionalTime > MAX_FRACTIONAL_PART) {
-            carryOverSeconds = (int) (newFractionalTime / (MAX_FRACTIONAL_PART + 1));
-            newFractionalTime = newFractionalTime % (MAX_FRACTIONAL_PART + 1);
-        }
-
-        int newSeconds = this.seconds + timeShiftMillis / 1000 + carryOverSeconds;
-
-        return new PusTime(newSeconds, newFractionalTime);
+        long unitsPerSecond = MAX_FRACTIONAL_PART + 1;
+        long fractionalShift = Math.floorDiv(timeShiftMillis * unitsPerSecond, 1000);
+        long total = seconds * unitsPerSecond + fractionalTime + fractionalShift;
+        return new PusTime((int) Math.floorDiv(total, unitsPerSecond), Math.floorMod(total, unitsPerSecond));
     }
 
 }
