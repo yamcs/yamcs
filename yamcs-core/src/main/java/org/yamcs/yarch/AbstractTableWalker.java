@@ -35,7 +35,8 @@ public abstract class AbstractTableWalker implements TableWalker {
    
     protected long numRecordsRead = 0;
   
-    volatile protected boolean running = false;
+    // set to false by close(); it is never set back to true, so a close from another thread is not lost
+    volatile protected boolean running = true;
 
     protected final YarchDatabaseInstance ydb;
     protected final ExecutionContext ctx;
@@ -58,7 +59,6 @@ public abstract class AbstractTableWalker implements TableWalker {
         }
         log.debug("Starting to walk ascending: {}, rangeIndexFilter: {}", ascending, range, visitor);
 
-        running = true;
         Iterator<PartitionManager.Interval> partitionIterator = getIntervalIterator();
         try {
             while (isRunning() && partitionIterator.hasNext()) {
