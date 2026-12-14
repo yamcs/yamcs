@@ -67,6 +67,22 @@ dataLinks:
            type: CUC
            epoch: UNIX
 
+  # Packets stored on-board during LOS (ST[15] packet store) and downlinked after AOS on the simulator LOS port
+  # (automatically at AOS or following a TC[15,9]). They are archived but not processed by the realtime processor.
+  - name: tm_dump
+    class: org.yamcs.tctm.TcpTmDataLink
+    stream: tm_dump
+    host: localhost
+    port: 10115
+    initialDelay: 2000
+    packetPreprocessorClassName: org.yamcs.pus.PusPacketPreprocessor
+    packetPreprocessorArgs:
+        errorDetection:
+           type: CRC-16-CCIIT
+        timeEncoding:
+           type: CUC
+           epoch: UNIX
+
   - name: tc_realtime
     class: org.yamcs.tctm.TcpTcDataLink
     stream: tc_realtime
@@ -100,6 +116,8 @@ mdb:
   - type: "xtce"
     spec: "mdb/pus5.xml"
   - type: "xtce"
+    spec: "mdb/pus15.xml"
+  - type: "xtce"
     spec: "mdb/pus17.xml"
   - type: "xtce"
     spec: "mdb/pus19.xml"
@@ -115,6 +133,7 @@ streamConfig:
   tm:
     - name: "tm_realtime"
       processor: "realtime"
+    - name: "tm_dump"
   invalidTm: "invalid_tm_stream"
   cmdHist: ["cmdhist_realtime", "cmdhist_dump"]
   event: ["events_realtime", "events_dump"]
