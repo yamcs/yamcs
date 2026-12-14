@@ -56,7 +56,6 @@ public class RdbTableWalker extends AbstractTableWalker {
     protected boolean walkInterval(PartitionManager.Interval interval, DbRange tableRange, TableVisitor visitor)
             throws YarchException, StreamSqlException {
         this.visitor = visitor;
-        running = true;
         try {
             return doWalkInterval(interval, tableRange);
         } catch (RocksDBException e) {
@@ -87,8 +86,19 @@ public class RdbTableWalker extends AbstractTableWalker {
         ReadOptions readOptions = new ReadOptions();
 
         readOptions.setTailing(follow);
+        boolean snapshotAcquired = false;
         if (!follow) {
-            Snapshot snapshot = ctx.getSnapshot(rdb);
+            // the snapshot is kept alive by the context until we release it, even if the context is closed
+            // concurrently by another thread (e.g. when the stream is closed)
+            Snapshot snapshot = ctx.acquireSnapshot(rdb);
+            if (snapshot == null) {
+                // context closed, stop walking
+                readOptions.close();
+                tablespace.dispose(rdb);
+                close();
+                return false;
+            }
+            snapshotAcquired = true;
             readOptions.setSnapshot(snapshot);
         }
         WriteBatch writeBatch = batchUpdates ? new WriteBatch() : null;
@@ -136,6 +146,9 @@ public class RdbTableWalker extends AbstractTableWalker {
                 iterator.close();
             }
             readOptions.close();
+            if (snapshotAcquired) {
+                ctx.releaseSnapshot();
+            }
 
             tablespace.dispose(rdb);
 
