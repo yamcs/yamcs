@@ -67,20 +67,23 @@ public class ExecutionContextTest extends YarchTestCase {
 
     /**
      * Closes merged table streams from the merge thread while the table walkers are creating iterators over
-     * value-partitioned tables. Before the fix, this could release the snapshot while still in use by the walker,
-     * crashing the JVM in RocksDB.newIterator.
+     * time and value partitioned tables. Before the fix, this could release the snapshot while still in use by the
+     * walker, crashing the JVM in RocksDB.newIterator.
+     * <p>
+     * The data spans many monthly partitions (each in its own RocksDB database), so the walkers go through many
+     * intervals; with all the data in a single time partition the race window is too small to be hit.
      */
     @Test
     public void testCloseWhileWalking() throws Exception {
         for (String tbl : new String[] { "tm1", "tm2" }) {
             ydb.execute("create table " + tbl + "(gentime timestamp, part enum, seq int, packet binary,"
-                    + " primary key(gentime, seq)) partition by time_and_value(gentime, part)");
+                    + " primary key(gentime, seq)) partition by time_and_value(gentime('YYYY/MM'), part)");
             ydb.execute("create stream " + tbl + "_in(gentime timestamp, part enum, seq int, packet binary)");
             ydb.execute("insert into " + tbl + " select * from " + tbl + "_in");
             Stream s = ydb.getStream(tbl + "_in");
-            for (int i = 0; i < 2000; i++) {
+            for (int i = 0; i < 720; i++) {
                 s.emitTuple(new Tuple(s.getDefinition(),
-                        new Object[] { 1000L * i, "p" + (i % 20), i, new byte[100] }));
+                        new Object[] { 86400_000L * i, "p" + (i % 20), i, new byte[100] }));
             }
             execute("close stream " + tbl + "_in");
         }
