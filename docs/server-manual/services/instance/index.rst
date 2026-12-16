@@ -20,6 +20,7 @@ Instance Services
     time-correlation
     timeline-service
     trigger-service
+    onboard-scheduler
     replication-master
     replication-slave
     cfdp

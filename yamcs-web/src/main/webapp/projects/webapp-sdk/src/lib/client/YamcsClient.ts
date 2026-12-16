@@ -169,6 +169,19 @@ import {
   Value,
 } from './types/monitoring';
 import {
+  CreateScheduleEntryRequest,
+  ListOnboardSchedulersResponse,
+  PendingChangesInfo,
+  ListScheduleEntriesOptions,
+  ListScheduleEntriesResponse,
+  OnboardScheduler,
+  ScheduleEntriesSubscription,
+  ScheduleEntry,
+  SubscribeScheduleEntriesRequest,
+  SyncInfo,
+  UpdateScheduleEntryRequest,
+} from './types/obsched';
+import {
   CreateParameterListRequest,
   GetParameterListsResponse,
   ParameterList,
@@ -754,6 +767,115 @@ export default class YamcsClient implements HttpHandler {
     return await this.doFetch(url, {
       method: 'DELETE',
     });
+  }
+
+  async getOnboardSchedulers(instance: string) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers`;
+    const response = await this.doFetch(url);
+    const wrapper = (await response.json()) as ListOnboardSchedulersResponse;
+    return wrapper.schedulers || [];
+  }
+
+  async getOnboardScheduler(instance: string, scheduler: string) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}`;
+    const response = await this.doFetch(url);
+    return (await response.json()) as OnboardScheduler;
+  }
+
+  async getScheduleEntries(
+    instance: string,
+    scheduler: string,
+    options: ListScheduleEntriesOptions = {},
+  ) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/entries`;
+    const response = await this.doFetch(url + this.queryString(options));
+    const wrapper = (await response.json()) as ListScheduleEntriesResponse;
+    return wrapper.entries || [];
+  }
+
+  async getScheduleEntry(instance: string, scheduler: string, id: string) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/entries/${id}`;
+    const response = await this.doFetch(url);
+    return (await response.json()) as ScheduleEntry;
+  }
+
+  async createScheduleEntry(
+    instance: string,
+    scheduler: string,
+    options: CreateScheduleEntryRequest,
+  ) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/entries`;
+    const response = await this.doFetch(url, {
+      body: JSON.stringify(options),
+      method: 'POST',
+    });
+    return (await response.json()) as ScheduleEntry;
+  }
+
+  async updateScheduleEntry(
+    instance: string,
+    scheduler: string,
+    id: string,
+    options: UpdateScheduleEntryRequest,
+  ) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/entries/${id}`;
+    const response = await this.doFetch(url, {
+      body: JSON.stringify(options),
+      method: 'PATCH',
+    });
+    return (await response.json()) as ScheduleEntry;
+  }
+
+  /**
+   * Replaces an entry by a new one, returns the new entry. Used for entries that are on board.
+   */
+  async replaceScheduleEntry(
+    instance: string,
+    scheduler: string,
+    id: string,
+    options: CreateScheduleEntryRequest,
+  ) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/entries/${id}:replace`;
+    const response = await this.doFetch(url, {
+      body: JSON.stringify(options),
+      method: 'POST',
+    });
+    return (await response.json()) as ScheduleEntry;
+  }
+
+  async deleteScheduleEntry(instance: string, scheduler: string, id: string) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/entries/${id}`;
+    const response = await this.doFetch(url, { method: 'DELETE' });
+    return (await response.json()) as ScheduleEntry;
+  }
+
+  /**
+   * What the next sync would do, computed on the ground only.
+   */
+  async getPendingScheduleChanges(instance: string, scheduler: string) {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}/pendingChanges`;
+    const response = await this.doFetch(url);
+    return (await response.json()) as PendingChangesInfo;
+  }
+
+  /**
+   * Interacts with the on-board schedule: readBack (read and reconcile only) or sync.
+   */
+  async syncOnboardSchedule(instance: string, scheduler: string, mode: 'readBack' | 'sync') {
+    const url = `${this.apiUrl}/onboard-scheduler/${instance}/schedulers/${scheduler}:${mode}`;
+    const response = await this.doFetch(url, { body: '{}', method: 'POST' });
+    return (await response.json()) as SyncInfo;
+  }
+
+  createScheduleEntriesSubscription(
+    options: SubscribeScheduleEntriesRequest,
+    observer: (entry: ScheduleEntry) => void,
+  ): ScheduleEntriesSubscription {
+    return this.webSocketClient!.createSubscription(
+      'onboard-schedule-entries',
+      options,
+      observer,
+    );
   }
 
   async getParameterLists(instance: string) {

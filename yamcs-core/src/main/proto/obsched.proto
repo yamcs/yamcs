@@ -1,0 +1,33 @@
+syntax = "proto2";
+
+option java_package = "org.yamcs.obsched.protobuf";
+option java_outer_classname = "ObschedProto";
+option java_multiple_files = true;
+
+// Storage format of the lists of an on-board schedule entry
+// (columns of the onboard_schedule table). Times are Yamcs instants.
+
+message UploadData {
+  optional string commandId = 1;
+  optional string ref = 2;
+  optional int64 time = 3;
+  optional int32 revision = 4;
+}
+
+message UploadList {
+  repeated UploadData uploads = 1;
+}
+
+message HistoryRecordData {
+  optional int64 time = 1;
+  optional int64 receptionTime = 2;
+  // RecordSource name
+  optional string source = 3;
+  // EntryState name, unset if the record does not imply a state
+  optional string state = 4;
+  optional string message = 5;
+}
+
+message HistoryRecordList {
+  repeated HistoryRecordData records = 1;
+}
