@@ -1,6 +1,11 @@
-Version 5.14.3 unreleased
+Version 5.14.3 released 16-Dec-2026
+- PusCommandPostprocessor: the default epoch is now GPS instead of UNIX. TimeBinaryDecoder/Encoder and PusCommandPostprocessor now use the configured epoch.
+- CfsEventDecoder: the telemetry header is now 16 bytes by default (cFE 7.0 and later); set the new `headerSize` option to 12 for older cFE versions.
 - XTCE: load the history entries of the space system header
 - Web UI: list the space systems and their version on the Mission Database overview page; new detail page for a space system showing its history, with a button to export it to XTCE
+- Web UI: show the bit locations of aggregate members and array elements in the packet view; fix display of empty aggregate values
+- Fix use-after-free of RocksDB snapshots when closing table streams
+- Fix thread-safety of the realtime parameter archive queue creation
 
 Version 5.14.2 released 30-Nov-2026
 - CFDP transfers are now persisted across restarts (`persistTransfers`, enabled by default). Incoming and outgoing files are stored in a per-service transfer directory (`transferDir`) instead of in memory; an uploaded object is copied when the transfer starts, so later changes to the bucket object do not affect the transfer.
