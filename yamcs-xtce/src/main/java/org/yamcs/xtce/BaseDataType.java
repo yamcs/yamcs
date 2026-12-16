@@ -32,7 +32,7 @@ public abstract class BaseDataType extends NameDescription implements DataType {
             if (this.encoding == null && baseType.encoding != null) {
                 this.encoding = baseType.encoding;
             }
-            if (this.unitSet == null && baseType.unitSet != null) {
+            if (this.unitSet.isEmpty() && baseType.unitSet != null) {
                 this.unitSet = baseType.unitSet;
             }
         }

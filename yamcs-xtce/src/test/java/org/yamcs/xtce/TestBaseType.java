@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.io.IOException;
 import java.nio.ByteOrder;
+import java.util.List;
 
 import javax.xml.stream.XMLStreamException;
 
@@ -41,5 +42,21 @@ public class TestBaseType {
             calib = (PolynomialCalibrator) encoding.getDefaultCalibrator();
             assertArrayEquals(new double[] { 0, 0.01745329251994329576 }, calib.getCoefficients(), 1e-6);
         }
+    }
+
+    @Test
+    public void testUnitSetInheritance() throws XMLStreamException, IOException {
+        try (XtceStaxReader reader = new XtceStaxReader("src/test/resources/basetype.xml")) {
+            SpaceSystem ss = reader.readXmlDocument();
+
+            assertEquals(List.of("degrees"), units((BaseDataType) ss.getParameterType("latitude_inherited_t")));
+            assertEquals(List.of("arcmin"), units((BaseDataType) ss.getParameterType("latitude_overridden_t")));
+            assertEquals(List.of("degC"), units((BaseDataType) ss.getArgumentType("temperature_inherited_t")));
+            assertEquals(List.of("K"), units((BaseDataType) ss.getArgumentType("temperature_overridden_t")));
+        }
+    }
+
+    private static List<String> units(BaseDataType type) {
+        return type.getUnitSet().stream().map(UnitType::getUnit).toList();
     }
 }
