@@ -8,6 +8,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
@@ -35,7 +36,7 @@ final class Pus130Service extends AbstractPusService {
     private static final int PACKET_STORE_SLOT = 0;
     private static final int PAYLOAD_DATA_SLOT = 1;
     private static final int DEMO_PAYLOAD_SLOT_ID = 1;
-    private static final int START_ERR_INVALID_REQUEST = 8;
+    static final int START_ERR_INVALID_REQUEST = 8;
     private static final int COMPL_ERR_DUMP_INTERRUPTED = 6;
     private static final long STORE_POLL_MS = 250;
 
@@ -387,10 +388,13 @@ final class Pus130Service extends AbstractPusService {
             int type = read(fields, 8);
             int id = read(fields, 8);
             int allotted = read(fields, 16);
-            require((type == PAYLOAD_DATA_SLOT && id == DEMO_PAYLOAD_SLOT_ID)
-                    || (type == PACKET_STORE_SLOT && pusSimulator.pus15Service.hasStore(id)),
-                    "unknown dump slot");
-            slots.add(new DumpSlot(type, id, allotted));
+            long storeId = 0;
+            if (type == PACKET_STORE_SLOT) {
+                storeId = dumpSlotStore(id);
+            } else {
+                require(type == PAYLOAD_DATA_SLOT && id == DEMO_PAYLOAD_SLOT_ID, "unknown dump slot");
+            }
+            slots.add(new DumpSlot(type, id, storeId, allotted));
         }
         requireEnd(fields, dataBits);
         ack_start(tc);
@@ -400,6 +404,16 @@ final class Pus130Service extends AbstractPusService {
         pass = newPass;
         enterMode(Mode.CTM, Trigger.TELECOMMAND, deadline);
         scheduleDump(newPass, start + x * 1000L);
+    }
+
+    /**
+     * The ST[15] store that a packet-store dump slot names, see {@link PusPacketStoreIds#storeForDumpSlot}. A slot
+     * that names no store, or a store that does not exist, is an unknown dump slot.
+     */
+    private long dumpSlotStore(int slotId) {
+        OptionalLong storeId = pusSimulator.packetStoreIds.storeForDumpSlot(slotId);
+        require(storeId.isPresent() && pusSimulator.pus15Service.hasStore(storeId.getAsLong()), "unknown dump slot");
+        return storeId.getAsLong();
     }
 
     private void scheduleDump(ContactPass current, long timestamp) {
@@ -423,7 +437,7 @@ final class Pus130Service extends AbstractPusService {
         if (slot != null) {
             if (timestamp < current.slotEnd
                     && (slot.type == PAYLOAD_DATA_SLOT
-                            || pusSimulator.pus15Service.managedRetrievalPending(slot.id, slot))) {
+                            || pusSimulator.pus15Service.managedRetrievalPending(slot.storeId, slot))) {
                 scheduleDump(current, slot.type == PACKET_STORE_SLOT
                         ? Math.min(current.slotEnd, timestamp + STORE_POLL_MS)
                         : current.slotEnd);
@@ -436,7 +450,7 @@ final class Pus130Service extends AbstractPusService {
             return;
         }
         slot = current.slots.get(current.nextIndex++);
-        if (slot.type == PACKET_STORE_SLOT && !pusSimulator.pus15Service.beginManagedRetrieval(slot.id, slot)) {
+        if (slot.type == PACKET_STORE_SLOT && !pusSimulator.pus15Service.beginManagedRetrieval(slot.storeId, slot)) {
             stopDump(current, true);
             return;
         }
@@ -457,7 +471,7 @@ final class Pus130Service extends AbstractPusService {
     private void releaseSlot(ContactPass current) {
         DumpSlot slot = current.currentSlot;
         if (slot != null && slot.type == PACKET_STORE_SLOT) {
-            pusSimulator.pus15Service.endManagedRetrieval(slot.id, slot);
+            pusSimulator.pus15Service.endManagedRetrieval(slot.storeId, slot);
         }
         current.currentSlot = null;
     }
@@ -659,15 +673,21 @@ final class Pus130Service extends AbstractPusService {
         ScheduledFuture<?> timer;
     }
 
+    /**
+     * A slot of a dump plan. TM[130,22] reports its slot ID; ST[15] retrieval uses the store it names.
+     */
     private static final class DumpSlot {
         final int type;
         final int id;
+        // the ST[15] store of a packet-store slot; unused for a payload-data slot
+        final long storeId;
         final int allotted;
         boolean done;
 
-        DumpSlot(int type, int id, int allotted) {
+        DumpSlot(int type, int id, long storeId, int allotted) {
             this.type = type;
             this.id = id;
+            this.storeId = storeId;
             this.allotted = allotted;
         }
     }

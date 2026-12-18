@@ -18,6 +18,7 @@ import org.yamcs.tctm.ccsds.error.CrcCciitCalculator;
  *  service type  -   8 bits
  *  service subtype  - 8 bits
  *  source Id - 16 bits
+ *  spare - configurable whole number of bytes (PusPacketConfig.tcSpareBytes)
  * </pre>
  * 
  * 
@@ -25,14 +26,14 @@ import org.yamcs.tctm.ccsds.error.CrcCciitCalculator;
 public class PusTcPacket extends SimulatorCcsdsPacket {
     public static final int SH_OFFSET = 6;
     static final int HEADER_LENGTH = SH_OFFSET + 5;
-    public static final int DATA_OFFSET = HEADER_LENGTH + PusPacketConfig.DEFAULT.spareBytes();
+    public static final int DATA_OFFSET = HEADER_LENGTH + PusPacketConfig.DEFAULT.tcSpareBytes();
 
     static final CrcCciitCalculator crcCalculator = new CrcCciitCalculator();
     private final int dataOffset;
     private final int crcLength;
 
     public PusTcPacket(byte[] packet) {
-        this(packet, PusPacketConfig.DEFAULT.spareBytes(), PusPacketConfig.DEFAULT.tcCrc());
+        this(packet, PusPacketConfig.DEFAULT.tcSpareBytes(), PusPacketConfig.DEFAULT.tcCrc());
     }
 
     public PusTcPacket(byte[] packet, int spareBytes, boolean crc) {
@@ -42,7 +43,7 @@ public class PusTcPacket extends SimulatorCcsdsPacket {
     }
 
     public PusTcPacket(int apid, int userDataLength, int ackFlags, int type, int subtype) {
-        this(apid, userDataLength, ackFlags, type, subtype, PusPacketConfig.DEFAULT.spareBytes(),
+        this(apid, userDataLength, ackFlags, type, subtype, PusPacketConfig.DEFAULT.tcSpareBytes(),
                 PusPacketConfig.DEFAULT.tcCrc());
     }
 

@@ -6,6 +6,7 @@ import java.util.Arrays;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Set;
 
 import org.yamcs.CommandOption;
 import org.yamcs.ConfigurationException;
@@ -63,7 +64,7 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
 
     /**
      * Sub-schedule to insert the command into. Only registered (and only written into the TC(11,4)) when the
-     * {@code pus11 -> subScheduleId} block is present in the post-processor configuration.
+     * {@code pus11 -> subScheduleId} block of the post-processor configuration has {@code enabled: true}.
      */
     public static final CommandOption OPTION_SUB_SCHEDULE_ID = new CommandOption("pus11SubScheduleId",
             "PUS 11 Sub-schedule Id", CommandOptionType.NUMBER)
@@ -71,7 +72,7 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
 
     /**
      * Scheduling group to associate the command with. Only registered (and only written into the TC(11,4)) when the
-     * {@code pus11 -> groupId} block is present in the post-processor configuration.
+     * {@code pus11 -> groupId} block of the post-processor configuration has {@code enabled: true}.
      */
     public static final CommandOption OPTION_GROUP_ID = new CommandOption("pus11GroupId",
             "PUS 11 Scheduling Group Id", CommandOptionType.NUMBER)
@@ -96,7 +97,7 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
 
     /**
      * Sub-schedule to insert the command into. Only registered (and only written into the TC(22,4)) when the
-     * {@code pus22 -> subScheduleId} block is present in the post-processor configuration.
+     * {@code pus22 -> subScheduleId} block of the post-processor configuration has {@code enabled: true}.
      */
     public static final CommandOption OPTION_SUB_SCHEDULE_ID_22 = new CommandOption("pus22SubScheduleId",
             "PUS 22 Sub-schedule Id", CommandOptionType.NUMBER)
@@ -104,7 +105,7 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
 
     /**
      * Scheduling group to associate the command with. Only registered (and only written into the TC(22,4)) when the
-     * {@code pus22 -> groupId} block is present in the post-processor configuration.
+     * {@code pus22 -> groupId} block of the post-processor configuration has {@code enabled: true}.
      */
     public static final CommandOption OPTION_GROUP_ID_22 = new CommandOption("pus22GroupId",
             "PUS 22 Scheduling Group Id", CommandOptionType.NUMBER)
@@ -114,6 +115,15 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
     // org.yamcs.simulator.pus.PusPosition.TICKS_PER_ORBIT (duplicated: yamcs-core cannot depend on the simulator).
     static final int TICKS_PER_ORBIT = 1 << 16;
     static final int POSITION_TAG_LENGTH_BYTES = 6; // 4 bytes orbit number + 2 bytes angle ticks
+
+    /**
+     * Largest accepted {@code spareBytes}. The TC secondary header spare field is optional and its width is defined
+     * by the mission (ECSS-E-ST-70-41C §7.4.4.1); the bound only rejects obvious configuration mistakes.
+     */
+    static final int MAX_SPARE_BYTES = 64;
+
+    /** Keys accepted in a {@code subScheduleId} or {@code groupId} block. */
+    private static final Set<String> SCHEDULE_ID_KEYS = Set.of("enabled", "bytes", "default");
 
     ErrorDetectionWordCalculator errorDetectionCalculator;
     private boolean packetCrc;
@@ -140,11 +150,11 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
      */
     int pus11Apid = -1;
 
-    // TC(11,4) sub-schedule id field: enabled and sized via the "pus11 -> subScheduleId" config block.
-    // width in bytes (0 = the field is not present in the TC(11,4))
+    // TC(11,4) sub-schedule id field: switched on by "enabled: true" in the "pus11 -> subScheduleId" config block,
+    // which also gives its size. Width in bytes (0 = the field is not present in the TC(11,4))
     int pus11SubScheduleIdBytes = 0;
     long pus11SubScheduleIdDefault = 0;
-    // TC(11,4) scheduling group id field: enabled and sized via the "pus11 -> groupId" config block.
+    // TC(11,4) scheduling group id field: switched on by "enabled: true" in the "pus11 -> groupId" config block.
     int pus11GroupIdBytes = 0;
     long pus11GroupIdDefault = 0;
 
@@ -158,10 +168,10 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
      * if it is different than -1 it will be used as the APID for the TC(22,4)
      */
     int pus22Apid = -1;
-    // TC(22,4) sub-schedule id field: enabled and sized via the "pus22 -> subScheduleId" config block.
+    // TC(22,4) sub-schedule id field: switched on by "enabled: true" in the "pus22 -> subScheduleId" config block.
     int pus22SubScheduleIdBytes = 0;
     long pus22SubScheduleIdDefault = 0;
-    // TC(22,4) scheduling group id field: enabled and sized via the "pus22 -> groupId" config block.
+    // TC(22,4) scheduling group id field: switched on by "enabled: true" in the "pus22 -> groupId" config block.
     int pus22GroupIdBytes = 0;
     long pus22GroupIdDefault = 0;
 
@@ -192,10 +202,8 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
 
         errorDetectionCalculator = AbstractPacketPreprocessor.getErrorDetectionWordCalculator(config);
         this.packetCrc = getCrc(config, "packetCrc", errorDetectionCalculator != null);
-        this.spareBytes = getIntInRange(config, "spareBytes", 0, 0, 4);
-        if (spareBytes != 0 && spareBytes != 4) {
-            throw new ConfigurationException("spareBytes must be 0 or 4");
-        }
+        // any whole number of bytes: the width follows the mission's TC secondary header
+        this.spareBytes = getIntInRange(config, "spareBytes", 0, 0, MAX_SPARE_BYTES);
         this.pus11Crc = getCrc(config, "pus11Crc", packetCrc);
         this.pus22Crc = getCrc(config, "pus22Crc", packetCrc);
         this.embeddedTcCrc = getCrc(config, "embeddedTcCrc", packetCrc);
@@ -223,13 +231,13 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
             pus11AckFlags = getIntInRange(pus11Config, "ackFlags", pus11AckFlags, 0, 0xF);
             addCommandOption(OPTION_SCHEDULE_TIME);
 
-            if (pus11Config.containsKey("subScheduleId")) {
+            if (isIdEnabled(pus11Config, "pus11", "subScheduleId")) {
                 YConfiguration ssConfig = pus11Config.getConfig("subScheduleId");
                 pus11SubScheduleIdBytes = getIntInRange(ssConfig, "bytes", 1, 1, 8);
                 pus11SubScheduleIdDefault = getIdDefault(ssConfig, pus11SubScheduleIdBytes);
                 addCommandOption(OPTION_SUB_SCHEDULE_ID);
             }
-            if (pus11Config.containsKey("groupId")) {
+            if (isIdEnabled(pus11Config, "pus11", "groupId")) {
                 YConfiguration groupConfig = pus11Config.getConfig("groupId");
                 pus11GroupIdBytes = getIntInRange(groupConfig, "bytes", 1, 1, 8);
                 pus11GroupIdDefault = getIdDefault(groupConfig, pus11GroupIdBytes);
@@ -244,19 +252,47 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
             addCommandOption(OPTION_ORBIT_NUMBER);
             addCommandOption(OPTION_ORBIT_ANGLE);
 
-            if (pus22Config.containsKey("subScheduleId")) {
+            if (isIdEnabled(pus22Config, "pus22", "subScheduleId")) {
                 YConfiguration ssConfig = pus22Config.getConfig("subScheduleId");
                 pus22SubScheduleIdBytes = getIntInRange(ssConfig, "bytes", 1, 1, 8);
                 pus22SubScheduleIdDefault = getIdDefault(ssConfig, pus22SubScheduleIdBytes);
                 addCommandOption(OPTION_SUB_SCHEDULE_ID_22);
             }
-            if (pus22Config.containsKey("groupId")) {
+            if (isIdEnabled(pus22Config, "pus22", "groupId")) {
                 YConfiguration groupConfig = pus22Config.getConfig("groupId");
                 pus22GroupIdBytes = getIntInRange(groupConfig, "bytes", 1, 1, 8);
                 pus22GroupIdDefault = getIdDefault(groupConfig, pus22GroupIdBytes);
                 addCommandOption(OPTION_GROUP_ID_22);
             }
         }
+    }
+
+    /**
+     * Whether the sub-schedule or group id block {@code key} of the {@code pus11} or {@code pus22} block switches its
+     * field on. Only {@code enabled: true} does: a missing block, a block without {@code enabled} and
+     * {@code enabled: false} all leave the field out of the wrapper and its command option unregistered.
+     * <p>
+     * ECSS-E-ST-70-41C §6.11 (time-based) and §6.22 (position-based scheduling): the sub-schedule ID is part of the
+     * insert request only when the scheduling subservice supports sub-schedules, the group ID only when it supports
+     * scheduling groups. Which of them the on-board scheduler supports is a mission choice, so it is configured
+     * explicitly rather than inferred from the presence of a block.
+     *
+     * @throws ConfigurationException
+     *             if the block has a key other than {@code enabled}, {@code bytes} and {@code default} (a misspelt
+     *             {@code enabled} would otherwise silently drop the field)
+     */
+    private static boolean isIdEnabled(YConfiguration serviceConfig, String service, String key) {
+        if (!serviceConfig.containsKey(key)) {
+            return false;
+        }
+        YConfiguration idConfig = serviceConfig.getConfig(key);
+        for (String idKey : idConfig.getKeys()) {
+            if (!SCHEDULE_ID_KEYS.contains(idKey)) {
+                throw new ConfigurationException("Unknown option '" + idKey + "' in " + service + " -> " + key
+                        + "; expected enabled, bytes or default");
+            }
+        }
+        return idConfig.getBoolean("enabled", false);
     }
 
     private static void addCommandOption(CommandOption option) {
@@ -566,12 +602,15 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
         scheduleTcPacket[offset++] = 4;
         // source id
         ByteArrayUtils.encodeUnsignedShort(pus11SourceId, scheduleTcPacket, offset);
+        // spare field of the configured width, left zero
         offset += 2 + spareBytes;
-        // sub-schedule id (only if sub-schedules are configured)
+        // ECSS-E-ST-70-41C §6.11: the sub-schedule ID is present only when sub-schedules are supported
+        // (pus11 -> subScheduleId -> enabled), the group ID only when scheduling groups are
+        // (pus11 -> groupId -> enabled)
         offset += encodeUnsigned(subScheduleId, scheduleTcPacket, offset, pus11SubScheduleIdBytes);
         // N (number of commands scheduled)
         scheduleTcPacket[offset++] = 1;
-        // group id of the single activity (only if groups are configured)
+        // group id of the single activity (0 bytes when disabled)
         offset += encodeUnsigned(groupId, scheduleTcPacket, offset, pus11GroupIdBytes);
 
         if (tcoService == null) {
@@ -630,12 +669,15 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
         scheduleTcPacket[offset++] = 4;
         // source id
         ByteArrayUtils.encodeUnsignedShort(pus22SourceId, scheduleTcPacket, offset);
+        // spare field of the configured width, left zero
         offset += 2 + spareBytes;
-        // sub-schedule id (only if sub-schedules are configured)
+        // ECSS-E-ST-70-41C §6.22: the sub-schedule ID is present only when sub-schedules are supported
+        // (pus22 -> subScheduleId -> enabled), the group ID only when scheduling groups are
+        // (pus22 -> groupId -> enabled)
         offset += encodeUnsigned(subScheduleId, scheduleTcPacket, offset, pus22SubScheduleIdBytes);
         // N (number of activities scheduled)
         scheduleTcPacket[offset++] = 1;
-        // group id of the single activity (only if groups are configured)
+        // group id of the single activity (0 bytes when disabled)
         offset += encodeUnsigned(groupId, scheduleTcPacket, offset, pus22GroupIdBytes);
         // position tag: 4 bytes orbit number + 2 bytes angle ticks
         ByteArrayUtils.encodeInt((int) orbitNumber, scheduleTcPacket, offset);
@@ -791,7 +833,7 @@ public class PusCommandPostprocessor extends AbstractCommandPostProcessor {
     }
 
     /**
-     * Wrapper overhead: 6 bytes primary header, 5 bytes secondary header, optional IDs, 1 byte N,
+     * Wrapper overhead: 6 bytes primary header, 5 bytes secondary header, the spare field, the enabled IDs, 1 byte N,
      * a time or position tag, and the optional CRC.
      */
     private int getScheduleOverhead(int subScheduleIdBytes, int groupIdBytes, int tagLength, boolean crc) {

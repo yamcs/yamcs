@@ -1,10 +1,13 @@
 package org.yamcs.simulator;
 
 import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
 
 import org.yamcs.simulator.pus.PusPacketConfig;
 
 import com.beust.jcommander.Parameter;
+import com.beust.jcommander.converters.IParameterSplitter;
 import com.beust.jcommander.converters.PathConverter;
 
 public class SimulatorArgs {
@@ -112,11 +115,29 @@ public class SimulatorArgs {
     @Parameter(names = "--pus-apid")
     public int pusApid = 1;
 
-    @Parameter(names = "--pus-spare-bytes")
+    @Parameter(names = "--pus-spare-bytes", description = "spare field width of TM and TC, unless set separately")
     public int pusSpareBytes = 4;
+
+    @Parameter(names = "--pus-tm-spare-bytes", description = "TM secondary header spare width: 0 or 4")
+    public Integer pusTmSpareBytes;
+
+    @Parameter(names = "--pus-tc-spare-bytes", description = "TC secondary header spare width: 0 to 64")
+    public Integer pusTcSpareBytes;
 
     @Parameter(names = "--pus-packet-store-size-unit-bytes", description = "bytes per S15 store capacity unit")
     public int pusPacketStoreSizeUnitBytes = PusPacketConfig.DEFAULT_PACKET_STORE_SIZE_UNIT_BYTES;
+
+    // ST[15] packet store ID. Without --pus-packet-store-id-type the built-in one-byte numbers apply.
+    @Parameter(names = "--pus-packet-store-id-type", description = "S15 packet store ID type: TEXT or UINT")
+    public String pusPacketStoreIdType;
+
+    @Parameter(names = "--pus-packet-store-id-size",
+            description = "S15 packet store ID size: characters for TEXT (1-8), bits for UINT (1-64)")
+    public Integer pusPacketStoreIdSize;
+
+    @Parameter(names = "--pus-packet-store", splitter = NoSplitter.class,
+            description = "an S15 packet store as LABEL=ID, repeated for each store")
+    public List<String> pusPacketStores = new ArrayList<>();
 
     @Parameter(names = "--pus-telemetry-mdb-loaders",
             description = "MDB loader tree for PUS telemetry, as a YAML list in the format of an instance's mdb section")
@@ -146,17 +167,45 @@ public class SimulatorArgs {
     @Parameter(names = "--pus11-tc-implicit-p-field", arity = 1)
     public Boolean pus11TcImplicitPfield;
 
+    // Schedule identifiers, absent unless switched on, like in the ground command postprocessor: a pus11 or pus22
+    // block sets each switch from its own enabled key.
+    @Parameter(names = "--pus11-subschedule-enabled", arity = 1,
+            description = "TC[11,x]/TM[11,x] carry the sub-schedule ID")
+    public boolean pus11SubScheduleEnabled;
+
     @Parameter(names = "--pus11-subschedule-bytes")
     public int pus11SubScheduleBytes = 1;
 
     @Parameter(names = "--pus11-subschedule-default")
     public long pus11SubScheduleDefault;
 
+    @Parameter(names = "--pus11-group-enabled", arity = 1, description = "TC[11,x]/TM[11,x] carry the group ID")
+    public boolean pus11GroupEnabled;
+
     @Parameter(names = "--pus11-group-bytes")
     public int pus11GroupBytes = 1;
 
     @Parameter(names = "--pus11-group-default")
     public long pus11GroupDefault;
+
+    @Parameter(names = "--pus22-subschedule-enabled", arity = 1,
+            description = "TC[22,x]/TM[22,x] carry the sub-schedule ID")
+    public boolean pus22SubScheduleEnabled;
+
+    @Parameter(names = "--pus22-subschedule-bytes")
+    public int pus22SubScheduleBytes = 1;
+
+    @Parameter(names = "--pus22-subschedule-default")
+    public long pus22SubScheduleDefault;
+
+    @Parameter(names = "--pus22-group-enabled", arity = 1, description = "TC[22,x]/TM[22,x] carry the group ID")
+    public boolean pus22GroupEnabled;
+
+    @Parameter(names = "--pus22-group-bytes")
+    public int pus22GroupBytes = 1;
+
+    @Parameter(names = "--pus22-group-default")
+    public long pus22GroupDefault;
 
     @Parameter(names = "--los-dir", converter = PathConverter.class)
     public Path losDir = Path.of("losData");
@@ -172,4 +221,12 @@ public class SimulatorArgs {
 
     @Parameter(names = "--encryption-args", description = "Arguments to pass to the SDLS implementation")
     public String encryptionArgs;
+
+    /** Keeps each value whole: a store ID may contain a comma. */
+    public static class NoSplitter implements IParameterSplitter {
+        @Override
+        public List<String> split(String value) {
+            return List.of(value);
+        }
+    }
 }

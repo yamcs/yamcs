@@ -2,13 +2,14 @@ package org.yamcs.simulator.pus;
 
 import java.nio.ByteBuffer;
 import java.util.ArrayList;
-import java.util.BitSet;
 import java.util.Collection;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.Set;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
@@ -41,11 +42,14 @@ public class Pus22Service extends AbstractPusService {
     private ScheduledFuture<?> scheduledFuture;
 
     // sub-schedule id -> sub-schedule status (true = enabled, false = disabled)
-    Map<Integer, Boolean> subschStatus = new HashMap<>();
+    Map<Long, Boolean> subschStatus = new HashMap<>();
 
     // scheduling group id -> group status (true = enabled, false = disabled).
     // Groups only exist after an explicit TC[22,22]; there is no auto-creation.
-    Map<Integer, Boolean> groupStatus = new HashMap<>();
+    Map<Long, Boolean> groupStatus = new HashMap<>();
+
+    // presence and width of the sub-schedule and group ids
+    private final Pus22ScheduleConfig config;
 
     // Synthetic orbit clock: at wall-clock t0Nanos, the position was (orbitNumberAtT0, angle 0).
     private final long orbitPeriodNanos;
@@ -61,6 +65,7 @@ public class Pus22Service extends AbstractPusService {
 
     Pus22Service(PusSimulator pusSimulator, long orbitPeriodNanos) {
         super(pusSimulator, 22);
+        this.config = pusSimulator.positionScheduleConfig;
         this.orbitPeriodNanos = orbitPeriodNanos;
         this.t0Nanos = System.nanoTime();
         this.orbitNumberAtT0 = 1;
@@ -80,7 +85,28 @@ public class Pus22Service extends AbstractPusService {
         return new PusPosition(orbitNumberAtT0 + orbitsElapsed, angleTicks);
     }
 
+    /**
+     * Whether the scheduler supports the request: the sub-schedule requests TC[22,18], TC[22,20] and TC[22,21] exist
+     * only when sub-schedules are supported (ECSS-E-ST-70-41C §6.22.7), the group requests TC[22,22] to TC[22,26]
+     * only when scheduling groups are (§6.22.8).
+     */
+    private boolean isSupported(int subtype) {
+        if (subtype == 18 || subtype == 20 || subtype == 21) {
+            return config.subScheduleId().enabled();
+        }
+        if (subtype >= 22 && subtype <= 26) {
+            return config.groupId().enabled();
+        }
+        return true;
+    }
+
     public synchronized void executeTc(PusTcPacket tc) {
+        if (!isSupported(tc.getSubtype())) {
+            log.warn("Rejecting TC[22,{}]: the sub-schedule or scheduling group function is not enabled",
+                    tc.getSubtype());
+            nack_start(tc, START_ERR_INVALID_PUS_SUBTYPE);
+            return;
+        }
         switch (tc.getSubtype()) {
         // TC[22,1] enable the position-based schedule execution function
         case 1 -> {
@@ -192,19 +218,24 @@ public class Pus22Service extends AbstractPusService {
 
     private void insertActivities(PusTcPacket tc) {
         ByteBuffer bb = tc.getUserDataBuffer();
-        int subschedule = bb.get() & 0xFF;
+        boolean subSchedules = config.subScheduleId().enabled();
+        boolean groups = config.groupId().enabled();
+        // ECSS-E-ST-70-41C §6.22: the sub-schedule ID and the group IDs are present only when supported
+        long subschedule = config.subScheduleId().read(bb);
         int n = bb.get() & 0xFF;
 
         log.info("Received {} command(s) for subschedule {}", n, subschedule);
 
         // ECSS 6.22.6.6c/d: reject the whole request if it would create a new sub-schedule beyond
         // the maximum number that can be contemporaneously managed.
-        synchronized (subschStatus) {
-            if (!subschStatus.containsKey(subschedule) && subschStatus.size() >= MAX_SUBSCHEDULES) {
-                log.warn("Rejecting insert request: maximum number of sub-schedules ({}) already reached",
-                        MAX_SUBSCHEDULES);
-                nack_start(tc, START_ERR_MAX_SUBSCHEDULES_REACHED);
-                return;
+        if (subSchedules) {
+            synchronized (subschStatus) {
+                if (!subschStatus.containsKey(subschedule) && subschStatus.size() >= MAX_SUBSCHEDULES) {
+                    log.warn("Rejecting insert request: maximum number of sub-schedules ({}) already reached",
+                            MAX_SUBSCHEDULES);
+                    nack_start(tc, START_ERR_MAX_SUBSCHEDULES_REACHED);
+                    return;
+                }
             }
         }
 
@@ -214,17 +245,27 @@ public class Pus22Service extends AbstractPusService {
         // unknown group is rejected as a whole (ECSS 6.22.6.6g.2).
         List<ScheduledCommand> parsed = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
-            int group = bb.get() & 0xFF;
+            long group = config.groupId().read(bb);
             PusPosition positionTag = PusPosition.read(bb);
+            if (bb.remaining() < 7) {
+                nack_start(tc, START_ERR_INVALID_EMBEDDED_TC);
+                return;
+            }
             int length = (bb.getShort(bb.position() + 4) & 0xFFFF) + 7;
+            if (length > bb.remaining()) {
+                nack_start(tc, START_ERR_INVALID_EMBEDDED_TC);
+                return;
+            }
             byte[] packet = new byte[length];
             bb.get(packet);
 
-            synchronized (groupStatus) {
-                if (!groupStatus.containsKey(group)) {
-                    log.warn("Rejecting insert request: scheduling group {} does not exist", group);
-                    nack_start(tc, START_ERR_UNKNOWN_GROUP);
-                    return;
+            if (groups) {
+                synchronized (groupStatus) {
+                    if (!groupStatus.containsKey(group)) {
+                        log.warn("Rejecting insert request: scheduling group {} does not exist", group);
+                        nack_start(tc, START_ERR_UNKNOWN_GROUP);
+                        return;
+                    }
                 }
             }
             PusTcPacket embedded = pusSimulator.embeddedTc(packet);
@@ -237,10 +278,12 @@ public class Pus22Service extends AbstractPusService {
 
         ack_start(tc);
 
-        synchronized (subschStatus) {
-            if (!subschStatus.containsKey(subschedule)) {
-                // ECSS 6.22.6.6j.1b: a sub-schedule created as a side effect of an insert starts disabled
-                subschStatus.put(subschedule, false);
+        if (subSchedules) {
+            synchronized (subschStatus) {
+                if (!subschStatus.containsKey(subschedule)) {
+                    // ECSS 6.22.6.6j.1b: a sub-schedule created as a side effect of an insert starts disabled
+                    subschStatus.put(subschedule, false);
+                }
             }
         }
 
@@ -267,12 +310,12 @@ public class Pus22Service extends AbstractPusService {
     private void createGroups(PusTcPacket tc) {
         ByteBuffer bb = tc.getUserDataBuffer();
         int n = bb.get() & 0xFF;
-        int[] ids = new int[n];
+        long[] ids = new long[n];
         boolean[] groupEnabled = new boolean[n];
 
         synchronized (groupStatus) {
             for (int i = 0; i < n; i++) {
-                ids[i] = bb.get() & 0xFF;
+                ids[i] = config.groupId().read(bb);
                 groupEnabled[i] = (bb.get() & 0xFF) != 0;
                 if (groupStatus.containsKey(ids[i])) {
                     log.warn("Rejecting TC[22,22]: scheduling group {} already exists", ids[i]);
@@ -306,7 +349,7 @@ public class Pus22Service extends AbstractPusService {
                 ack_start(tc);
                 var it = groupStatus.keySet().iterator();
                 while (it.hasNext()) {
-                    int group = it.next();
+                    long group = it.next();
                     if (groupHasActivities(group)) {
                         log.warn("Not deleting scheduling group {}: it has associated activities", group);
                     } else {
@@ -315,9 +358,9 @@ public class Pus22Service extends AbstractPusService {
                     }
                 }
             } else {
-                int[] ids = new int[n];
+                long[] ids = new long[n];
                 for (int i = 0; i < n; i++) {
-                    ids[i] = bb.get() & 0xFF;
+                    ids[i] = config.groupId().read(bb);
                     if (!groupStatus.containsKey(ids[i])) {
                         log.warn("Rejecting TC[22,23]: scheduling group {} does not exist", ids[i]);
                         nack_start(tc, START_ERR_UNKNOWN_GROUP);
@@ -330,7 +373,7 @@ public class Pus22Service extends AbstractPusService {
                     }
                 }
                 ack_start(tc);
-                for (int id : ids) {
+                for (long id : ids) {
                     groupStatus.remove(id);
                     log.info("Deleted scheduling group {}", id);
                 }
@@ -360,9 +403,9 @@ public class Pus22Service extends AbstractPusService {
                 groupStatus.replaceAll((id, status) -> groupEnabled);
                 log.info("{} all scheduling groups", groupEnabled ? "Enabled" : "Disabled");
             } else {
-                int[] ids = new int[n];
+                long[] ids = new long[n];
                 for (int i = 0; i < n; i++) {
-                    ids[i] = bb.get() & 0xFF;
+                    ids[i] = config.groupId().read(bb);
                     if (!groupStatus.containsKey(ids[i])) {
                         log.warn("Rejecting TC[22,{}]: scheduling group {} does not exist",
                                 groupEnabled ? 24 : 25, ids[i]);
@@ -371,7 +414,7 @@ public class Pus22Service extends AbstractPusService {
                     }
                 }
                 ack_start(tc);
-                for (int id : ids) {
+                for (long id : ids) {
                     groupStatus.put(id, groupEnabled);
                     log.info("{} scheduling group {}", groupEnabled ? "Enabled" : "Disabled", id);
                 }
@@ -385,12 +428,12 @@ public class Pus22Service extends AbstractPusService {
         ack_start(tc);
 
         synchronized (groupStatus) {
-            var pkt = newPacket(27, 4 + groupStatus.size() * 2);
+            var pkt = newPacket(27, 4 + groupStatus.size() * (config.groupId().width() + 1));
             var bb = pkt.getUserDataBuffer();
 
             bb.putInt(groupStatus.size());
             for (var me : groupStatus.entrySet()) {
-                bb.put(me.getKey().byteValue());
+                config.groupId().write(bb, me.getKey());
                 bb.put((byte) (me.getValue() ? 1 : 0));
             }
             pusSimulator.transmitRealtimeTM(pkt);
@@ -399,7 +442,7 @@ public class Pus22Service extends AbstractPusService {
         ack_completion(tc);
     }
 
-    private boolean groupHasActivities(int group) {
+    private boolean groupHasActivities(long group) {
         for (var cmd : commands) {
             if (cmd.group == group) {
                 return true;
@@ -490,12 +533,12 @@ public class Pus22Service extends AbstractPusService {
         ack_start(tc);
 
         synchronized (subschStatus) {
-            var pkt = newPacket(19, 4 + subschStatus.size() * 2);
+            var pkt = newPacket(19, 4 + subschStatus.size() * (config.subScheduleId().width() + 1));
             var bb = pkt.getUserDataBuffer();
 
             bb.putInt(subschStatus.size());
             for (var me : subschStatus.entrySet()) {
-                bb.put(me.getKey().byteValue());
+                config.subScheduleId().write(bb, me.getKey());
                 bb.put((byte) (me.getValue() ? 1 : 0));
             }
             pusSimulator.transmitRealtimeTM(pkt);
@@ -551,7 +594,7 @@ public class Pus22Service extends AbstractPusService {
     private void enableSubschedule(PusTcPacket tc) {
         ack_start(tc);
         ByteBuffer bb = tc.getUserDataBuffer();
-        int subschedule = bb.get() & 0xFF;
+        long subschedule = config.subScheduleId().read(bb);
         synchronized (subschStatus) {
             subschStatus.put(subschedule, true);
         }
@@ -562,7 +605,7 @@ public class Pus22Service extends AbstractPusService {
     private void disableSubschedule(PusTcPacket tc) {
         ack_start(tc);
         ByteBuffer bb = tc.getUserDataBuffer();
-        int subschedule = bb.get() & 0xFF;
+        long subschedule = config.subScheduleId().read(bb);
         synchronized (subschStatus) {
             subschStatus.put(subschedule, false);
         }
@@ -570,13 +613,20 @@ public class Pus22Service extends AbstractPusService {
         ack_completion(tc);
     }
 
+    // ECSS-E-ST-70-41C §6.22: each entry has the sub-schedule ID and the group ID only when they are supported
+    private int idsWidth() {
+        return config.subScheduleId().width() + config.groupId().width();
+    }
+
     private void sendSummaryReport(Collection<ScheduledCommand> cmds) {
-        var pkt = newPacket(13, 4 + cmds.size() * 14);
+        // ids, position tag and the 6 byte request id
+        int entrySize = idsWidth() + PusPosition.LENGTH_BYTES + 6;
+        var pkt = newPacket(13, 4 + cmds.size() * entrySize);
         var bb = pkt.getUserDataBuffer();
         bb.putShort((short) cmds.size());
         for (var cmd : cmds) {
-            bb.put((byte) cmd.subschedule);
-            bb.put((byte) cmd.group);
+            config.subScheduleId().write(bb, cmd.subschedule);
+            config.groupId().write(bb, cmd.group);
             cmd.positionTag.encode(bb);
             encodeRequestId(bb, cmd.tc);
         }
@@ -594,7 +644,7 @@ public class Pus22Service extends AbstractPusService {
 
             while (iterator.hasNext()) {
                 ScheduledCommand cmd = iterator.next();
-                int cmdSize = 8 + cmd.tc.getLength();
+                int cmdSize = idsWidth() + PusPosition.LENGTH_BYTES + cmd.tc.getLength();
 
                 if (totalSize + cmdSize > MAX_DETAIL_REPORT_SIZE) {
                     break;
@@ -609,8 +659,8 @@ public class Pus22Service extends AbstractPusService {
 
             bb.putShort((short) batch.size());
             for (var cmd : batch) {
-                bb.put((byte) cmd.subschedule);
-                bb.put((byte) cmd.group);
+                config.subScheduleId().write(bb, cmd.subschedule);
+                config.groupId().write(bb, cmd.group);
                 cmd.positionTag.encode(bb);
                 bb.put(cmd.tc.getBytes());
             }
@@ -653,14 +703,12 @@ public class Pus22Service extends AbstractPusService {
         // Second position tag (for "to position tag" types)
         PusPosition tag2 = (type == 1 || type == 3) ? PusPosition.read(bb) : null;
 
-        BitSet subschedules = null;
-        // Read the number of sub-schedules
-        int n = bb.get() & 0xFF;
-        if (n > 0) {
-            subschedules = new BitSet();
+        // The counted sub-schedule list is present only when sub-schedules are supported. An empty set selects all.
+        Set<Long> subschedules = new HashSet<>();
+        if (config.subScheduleId().enabled()) {
+            int n = bb.get() & 0xFF;
             for (int i = 0; i < n; i++) {
-                int subschedule = bb.get() & 0xFF;
-                subschedules.set(subschedule);
+                subschedules.add(config.subScheduleId().read(bb));
             }
         }
         log.info("Filter start_position: {}, end_position: {}, subschedules: {}", tag1, tag2, subschedules);
@@ -670,7 +718,7 @@ public class Pus22Service extends AbstractPusService {
         List<ScheduledCommand> result = new ArrayList<>();
         while (iterator.hasNext()) {
             ScheduledCommand cmd = iterator.next();
-            if (subschedules == null || subschedules.get(cmd.subschedule)) {
+            if (subschedules.isEmpty() || subschedules.contains(cmd.subschedule)) {
                 boolean matches = switch (type) {
                 // "select all"
                 case 0 -> true;
@@ -706,7 +754,8 @@ public class Pus22Service extends AbstractPusService {
         bb.putShort((short) tc.getSequenceCount());
     }
 
-    private void runSchedule(PusPosition now) {
+    // package-private for tests: releases the activities due at now
+    void runSchedule(PusPosition now) {
         while (true) {
             var cmd = commands.peek();
             if (cmd == null) {
@@ -718,20 +767,25 @@ public class Pus22Service extends AbstractPusService {
                         cmd.positionTag, now);
                 commands.remove();
             } else if (c == 0) {
-                synchronized (subschStatus) {
-                    if (!subschStatus.getOrDefault(cmd.subschedule, false)) {
-                        log.warn("Dropping command {} because the subschedule {} is disabled", cmd.tc,
-                                cmd.subschedule);
-                        commands.remove();
-                        continue;
+                // without sub-schedules or groups, nothing else gates the release
+                if (config.subScheduleId().enabled()) {
+                    synchronized (subschStatus) {
+                        if (!subschStatus.getOrDefault(cmd.subschedule, false)) {
+                            log.warn("Dropping command {} because the subschedule {} is disabled", cmd.tc,
+                                    cmd.subschedule);
+                            commands.remove();
+                            continue;
+                        }
                     }
                 }
-                synchronized (groupStatus) {
-                    if (!groupStatus.getOrDefault(cmd.group, false)) {
-                        log.warn("Dropping command {} because the scheduling group {} is disabled or deleted",
-                                cmd.tc, cmd.group);
-                        commands.remove();
-                        continue;
+                if (config.groupId().enabled()) {
+                    synchronized (groupStatus) {
+                        if (!groupStatus.getOrDefault(cmd.group, false)) {
+                            log.warn("Dropping command {} because the scheduling group {} is disabled or deleted",
+                                    cmd.tc, cmd.group);
+                            commands.remove();
+                            continue;
+                        }
                     }
                 }
                 log.info("Executing command {}", cmd.tc);
@@ -759,11 +813,11 @@ public class Pus22Service extends AbstractPusService {
 
     static class ScheduledCommand implements Comparable<ScheduledCommand> {
         PusPosition positionTag;
-        final int subschedule;
-        final int group;
+        final long subschedule;
+        final long group;
         final PusTcPacket tc;
 
-        public ScheduledCommand(PusPosition positionTag, int subschedule, int group, PusTcPacket tc) {
+        public ScheduledCommand(PusPosition positionTag, long subschedule, long group, PusTcPacket tc) {
             super();
             this.positionTag = positionTag;
             this.subschedule = subschedule;

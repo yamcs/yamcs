@@ -52,25 +52,18 @@ public class Pus11Service extends AbstractPusService {
         config = pusSimulator.scheduleConfig;
     }
 
-    private static long readId(ByteBuffer data, int width) {
-        long value = 0;
-        for (int i = 0; i < width; i++) {
-            value = (value << 8) | Byte.toUnsignedInt(data.get());
-        }
-        return value;
-    }
-
-    private static void writeId(ByteBuffer data, long value, int width) {
-        for (int i = width - 1; i >= 0; i--) {
-            data.put((byte) (value >>> (i * 8)));
-        }
-    }
-
-    private static Set<Long> readIds(ByteBuffer data, int width) {
-        int count = Byte.toUnsignedInt(data.get());
+    /**
+     * Reads a counted list of identifiers of a filter. When the identifier is absent (not supported), so is its list:
+     * nothing is read and the empty set, which selects everything, is returned.
+     */
+    private static Set<Long> readIds(ByteBuffer data, PusScheduleId id) {
         Set<Long> ids = new HashSet<>();
+        if (!id.enabled()) {
+            return ids;
+        }
+        int count = Byte.toUnsignedInt(data.get());
         for (int i = 0; i < count; i++) {
-            ids.add(readId(data, width));
+            ids.add(id.read(data));
         }
         return ids;
     }
@@ -80,7 +73,28 @@ public class Pus11Service extends AbstractPusService {
         this.executor = pusSimulator.executor;
     }
 
+    /**
+     * Whether the scheduler supports the request: the sub-schedule requests TC[11,18], TC[11,20] and TC[11,21] exist
+     * only when sub-schedules are supported (ECSS-E-ST-70-41C §6.11.5), the group requests TC[11,22] to TC[11,26]
+     * only when scheduling groups are (§6.11.6).
+     */
+    private boolean isSupported(int subtype) {
+        if (subtype == 18 || subtype == 20 || subtype == 21) {
+            return config.subScheduleId().enabled();
+        }
+        if (subtype >= 22 && subtype <= 26) {
+            return config.groupId().enabled();
+        }
+        return true;
+    }
+
     public synchronized void executeTc(PusTcPacket tc) {
+        if (!isSupported(tc.getSubtype())) {
+            log.warn("Rejecting TC[11,{}]: the sub-schedule or scheduling group function is not enabled",
+                    tc.getSubtype());
+            nack_start(tc, START_ERR_INVALID_PUS_SUBTYPE);
+            return;
+        }
         switch (tc.getSubtype()) {
         // TC[11,1] enable the time-based schedule execution function
         case 1 -> {
@@ -154,19 +168,24 @@ public class Pus11Service extends AbstractPusService {
 
     private void insertActivities(PusTcPacket tc) {
         ByteBuffer bb = tc.getUserDataBuffer();
-        long subschedule = readId(bb, config.subScheduleBytes());
+        boolean subSchedules = config.subScheduleId().enabled();
+        boolean groups = config.groupId().enabled();
+        // ECSS-E-ST-70-41C §6.11: the sub-schedule ID and the group IDs are present only when supported
+        long subschedule = config.subScheduleId().read(bb);
         int n = bb.get() & 0xFF;
 
         log.info("Received {} command(s) for subschedule {}", n, subschedule);
 
         // ECSS 6.11.4.5c/d: reject the whole request if it would create a new sub-schedule
         // beyond the maximum number that can be contemporaneously managed.
-        synchronized (subschStatus) {
-            if (!subschStatus.containsKey(subschedule) && subschStatus.size() >= MAX_SUBSCHEDULES) {
-                log.warn("Rejecting insert request: maximum number of sub-schedules ({}) already reached",
-                        MAX_SUBSCHEDULES);
-                nack_start(tc, START_ERR_MAX_SUBSCHEDULES_REACHED);
-                return;
+        if (subSchedules) {
+            synchronized (subschStatus) {
+                if (!subschStatus.containsKey(subschedule) && subschStatus.size() >= MAX_SUBSCHEDULES) {
+                    log.warn("Rejecting insert request: maximum number of sub-schedules ({}) already reached",
+                            MAX_SUBSCHEDULES);
+                    nack_start(tc, START_ERR_MAX_SUBSCHEDULES_REACHED);
+                    return;
+                }
             }
         }
 
@@ -181,7 +200,7 @@ public class Pus11Service extends AbstractPusService {
         }
         List<ScheduledCommand> parsed = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
-            long group = readId(bb, config.groupBytes());
+            long group = config.groupId().read(bb);
             PusTime releaseTime = config.tcTime().read(bb);
             if (bb.remaining() < 7) {
                 nack_start(tc, START_ERR_INVALID_EMBEDDED_TC);
@@ -200,11 +219,13 @@ public class Pus11Service extends AbstractPusService {
                 return;
             }
 
-            synchronized (groupStatus) {
-                if (!groupStatus.containsKey(group)) {
-                    log.warn("Rejecting insert request: scheduling group {} does not exist", group);
-                    nack_start(tc, START_ERR_UNKNOWN_GROUP);
-                    return;
+            if (groups) {
+                synchronized (groupStatus) {
+                    if (!groupStatus.containsKey(group)) {
+                        log.warn("Rejecting insert request: scheduling group {} does not exist", group);
+                        nack_start(tc, START_ERR_UNKNOWN_GROUP);
+                        return;
+                    }
                 }
             }
             parsed.add(new ScheduledCommand(releaseTime, subschedule, group, embedded));
@@ -224,9 +245,11 @@ public class Pus11Service extends AbstractPusService {
             }
         }
 
-        synchronized (subschStatus) {
-            // ECSS 6.11.4.5j.1b: a sub-schedule created as a side effect of an insert starts disabled
-            subschStatus.putIfAbsent(subschedule, false);
+        if (subSchedules) {
+            synchronized (subschStatus) {
+                // ECSS 6.11.4.5j.1b: a sub-schedule created as a side effect of an insert starts disabled
+                subschStatus.putIfAbsent(subschedule, false);
+            }
         }
         for (var sc : parsed) {
             log.info("Scheduling command {} at {} (subschedule {}, group {}, seq count {}, CRC {})",
@@ -252,7 +275,7 @@ public class Pus11Service extends AbstractPusService {
 
         synchronized (groupStatus) {
             for (int i = 0; i < n; i++) {
-                ids[i] = readId(bb, config.groupBytes());
+                ids[i] = config.groupId().read(bb);
                 groupEnabled[i] = (bb.get() & 0xFF) != 0;
                 if (groupStatus.containsKey(ids[i]) || !seen.add(ids[i])) {
                     log.warn("Rejecting TC[11,22]: scheduling group {} already exists", ids[i]);
@@ -297,7 +320,7 @@ public class Pus11Service extends AbstractPusService {
             } else {
                 long[] ids = new long[n];
                 for (int i = 0; i < n; i++) {
-                    ids[i] = readId(bb, config.groupBytes());
+                    ids[i] = config.groupId().read(bb);
                     if (!groupStatus.containsKey(ids[i])) {
                         log.warn("Rejecting TC[11,23]: scheduling group {} does not exist", ids[i]);
                         nack_start(tc, START_ERR_UNKNOWN_GROUP);
@@ -342,7 +365,7 @@ public class Pus11Service extends AbstractPusService {
             } else {
                 long[] ids = new long[n];
                 for (int i = 0; i < n; i++) {
-                    ids[i] = readId(bb, config.groupBytes());
+                    ids[i] = config.groupId().read(bb);
                     if (!groupStatus.containsKey(ids[i])) {
                         log.warn("Rejecting TC[11,{}]: scheduling group {} does not exist",
                                 groupEnabled ? 24 : 25, ids[i]);
@@ -365,12 +388,12 @@ public class Pus11Service extends AbstractPusService {
         ack_start(tc);
 
         synchronized (groupStatus) {
-            var pkt = newPacket(27, 4 + groupStatus.size() * (config.groupBytes() + 1));
+            var pkt = newPacket(27, 4 + groupStatus.size() * (config.groupId().width() + 1));
             var bb = pkt.getUserDataBuffer();
 
             bb.putInt(groupStatus.size());
             for (var me : groupStatus.entrySet()) {
-                writeId(bb, me.getKey(), config.groupBytes());
+                config.groupId().write(bb, me.getKey());
                 bb.put((byte) (me.getValue() ? 1 : 0));
             }
             pusSimulator.transmitRealtimeTM(pkt);
@@ -478,12 +501,12 @@ public class Pus11Service extends AbstractPusService {
         ack_start(tc);
 
         synchronized (subschStatus) {
-            var pkt = newPacket(19, 4 + subschStatus.size() * (config.subScheduleBytes() + 1));
+            var pkt = newPacket(19, 4 + subschStatus.size() * (config.subScheduleId().width() + 1));
             var bb = pkt.getUserDataBuffer();
 
             bb.putInt(subschStatus.size());
             for (var me : subschStatus.entrySet()) {
-                writeId(bb, me.getKey(), config.subScheduleBytes());
+                config.subScheduleId().write(bb, me.getKey());
                 bb.put((byte) (me.getValue() ? 1 : 0));
             }
             pusSimulator.transmitRealtimeTM(pkt);
@@ -542,7 +565,7 @@ public class Pus11Service extends AbstractPusService {
         int n = bb.get() & 0xFF;
         synchronized (subschStatus) {
             for (int i = 0; i < n; i++) {
-                long subschedule = readId(bb, config.subScheduleBytes());
+                long subschedule = config.subScheduleId().read(bb);
                 subschStatus.put(subschedule, true);
                 log.info("Enabled subschedule {}", subschedule);
             }
@@ -556,7 +579,7 @@ public class Pus11Service extends AbstractPusService {
         int n = bb.get() & 0xFF;
         synchronized (subschStatus) {
             for (int i = 0; i < n; i++) {
-                long subschedule = readId(bb, config.subScheduleBytes());
+                long subschedule = config.subScheduleId().read(bb);
                 subschStatus.put(subschedule, false);
                 log.info("Disabled subschedule {}", subschedule);
             }
@@ -570,7 +593,8 @@ public class Pus11Service extends AbstractPusService {
         List<ScheduledCommand> rows = List.copyOf(commands);
         var timeEncoding = pusSimulator.timeEncoding;
         int timeBits = timeEncoding.getEncodedLength() * 8;
-        int entryBits = (config.subScheduleBytes() + config.groupBytes()) * 8 + timeBits
+        // ECSS-E-ST-70-41C §6.11: each entry has the sub-schedule ID and the group ID only when they are supported
+        int entryBits = (config.subScheduleId().width() + config.groupId().width()) * 8 + timeBits
                 + 16 + PusPackedFields.APID_BITS + PusPackedFields.SEQCOUNT_BITS;
         int rowsPerPage = (MAX_REPORT_BYTES * 8 - 16) / entryBits;
         int pages = Math.max(1, (rows.size() + rowsPerPage - 1) / rowsPerPage);
@@ -583,8 +607,8 @@ public class Pus11Service extends AbstractPusService {
             BitBuffer bits = PusPackedFields.bitBuffer(packet.getUserDataBuffer());
             bits.putBits(count, 16);
             for (var cmd : rows.subList(begin, begin + count)) {
-                bits.putBits(cmd.subschedule, config.subScheduleBytes() * 8);
-                bits.putBits(cmd.group, config.groupBytes() * 8);
+                config.subScheduleId().write(bits, cmd.subschedule);
+                config.groupId().write(bits, cmd.group);
                 encodedTime.clear();
                 cmd.releaseTime.encode(encodedTime, timeEncoding);
                 PusPackedFields.putBytes(bits, encodedTime.array());
@@ -596,7 +620,8 @@ public class Pus11Service extends AbstractPusService {
 
     private void sendDetailReport(Collection<ScheduledCommand> commands) {
         var timeEncoding = pusSimulator.timeEncoding;
-        int rowHeader = config.subScheduleBytes() + config.groupBytes() + timeEncoding.getEncodedLength();
+        // ECSS-E-ST-70-41C §6.11: each activity has the sub-schedule ID and the group ID only when they are supported
+        int rowHeader = config.subScheduleId().width() + config.groupId().width() + timeEncoding.getEncodedLength();
         List<List<ScheduledCommand>> pages = new ArrayList<>();
         List<ScheduledCommand> page = new ArrayList<>();
         pages.add(page);
@@ -622,8 +647,8 @@ public class Pus11Service extends AbstractPusService {
             ByteBuffer data = packet.getUserDataBuffer();
             data.put((byte) rows.size());
             for (var cmd : rows) {
-                writeId(data, cmd.subschedule, config.subScheduleBytes());
-                writeId(data, cmd.group, config.groupBytes());
+                config.subScheduleId().write(data, cmd.subschedule);
+                config.groupId().write(data, cmd.group);
                 cmd.releaseTime.encode(data, timeEncoding);
                 data.put(cmd.tc.getBytes());
             }
@@ -667,8 +692,9 @@ public class Pus11Service extends AbstractPusService {
         // Second time tag (for "to time tag" types)
         PusTime timeTag2 = (type == 1 || type == 3) ? config.tcTime().read(bb) : null;
 
-        Set<Long> subschedules = readIds(bb, config.subScheduleBytes());
-        Set<Long> groups = readIds(bb, config.groupBytes());
+        // the sub-schedule list and the group list are present only when sub-schedules and groups are supported
+        Set<Long> subschedules = readIds(bb, config.subScheduleId());
+        Set<Long> groups = readIds(bb, config.groupId());
         if (bb.hasRemaining()) {
             throw new IllegalArgumentException("Unexpected bytes after PUS 11 schedule filter");
         }
@@ -717,7 +743,8 @@ public class Pus11Service extends AbstractPusService {
         bits.putBits(tc.getSequenceCount(), PusPackedFields.SEQCOUNT_BITS);
     }
 
-    private void runSchedule(PusTime now) {
+    // package-private for tests: releases the activities due at now
+    void runSchedule(PusTime now) {
         while (true) {
             var cmd = commands.peek();
             if (cmd == null) {
@@ -736,20 +763,25 @@ public class Pus11Service extends AbstractPusService {
                     commands.remove();
                     continue;
                 }
-                synchronized (subschStatus) {
-                    if (!subschStatus.getOrDefault(cmd.subschedule, false)) {
-                        log.warn("Dropping command {} because the subschedule {} is disabled", cmd.tc,
-                                cmd.subschedule);
-                        commands.remove();
-                        continue;
+                // without sub-schedules or groups, only the execution function gates the release
+                if (config.subScheduleId().enabled()) {
+                    synchronized (subschStatus) {
+                        if (!subschStatus.getOrDefault(cmd.subschedule, false)) {
+                            log.warn("Dropping command {} because the subschedule {} is disabled", cmd.tc,
+                                    cmd.subschedule);
+                            commands.remove();
+                            continue;
+                        }
                     }
                 }
-                synchronized (groupStatus) {
-                    if (!groupStatus.getOrDefault(cmd.group, false)) {
-                        log.warn("Dropping command {} because the scheduling group {} is disabled or deleted",
-                                cmd.tc, cmd.group);
-                        commands.remove();
-                        continue;
+                if (config.groupId().enabled()) {
+                    synchronized (groupStatus) {
+                        if (!groupStatus.getOrDefault(cmd.group, false)) {
+                            log.warn("Dropping command {} because the scheduling group {} is disabled or deleted",
+                                    cmd.tc, cmd.group);
+                            commands.remove();
+                            continue;
+                        }
                     }
                 }
                 log.info("Executing command {}", cmd.tc);

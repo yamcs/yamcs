@@ -13,6 +13,7 @@ import java.util.Set;
 import org.yamcs.ConfigurationException;
 import org.yamcs.ProcessorConfig;
 import org.yamcs.YConfiguration;
+import org.yamcs.logging.Log;
 import org.yamcs.mdb.ContainerProcessingResult;
 import org.yamcs.mdb.Mdb;
 import org.yamcs.mdb.ProcessorData;
@@ -46,16 +47,27 @@ final class ReportDecoder {
     private static final int PUS_SUBTYPE_OFFSET = 8;
     private static final int PUS_TC_SOURCE_ID_OFFSET = 9;
 
+    // Row fields an MDB may leave out. They are checked only when present. ECSS-E-ST-70-41C §6.11: a TM[11,10] or
+    // TM[11,13] row has the sub-schedule ID only when the on-board scheduler supports sub-schedules (§6.11.5), and
+    // the group ID only when it supports scheduling groups (§6.11.6).
+    private static final List<String> OPTIONAL_FIELDS = List.of("subschedule_id", "group_id",
+            "time_range_retrieval_status", "virtual_channel");
+
+    // Reports that exist only when the on-board scheduler supports what they report on: TM[11,19] with
+    // sub-schedules (ECSS-E-ST-70-41C §6.11.5), TM[11,27] with scheduling groups (§6.11.6). An MDB without them
+    // still starts the service, unless reportProfiles or correlation has an entry for them.
+    private static final Set<String> OPTIONAL_REPORTS = Set.of("11-19", "11-27");
+
     private static final List<Definition> DEFINITIONS = List.of(
             new Definition(11, 10, "Schedule detail", "time_based_schedule_detail_report",
                     "scheduled_activity_details", RowShape.ARRAY,
-                    "subschedule_id group_id release_time tc_packet.packet_version tc_packet.packet_type "
+                    "release_time tc_packet.packet_version tc_packet.packet_type "
                             + "tc_packet.secondary_header_flag tc_packet.apid tc_packet.sequence_flags "
                             + "tc_packet.sequence_count tc_packet.packet_length tc_packet.packet_data",
                     9, 11, 16),
             new Definition(11, 13, "Schedule summary", "time_based_schedule_summary_report",
                     "scheduled_activity_summaries", RowShape.ARRAY,
-                    "subschedule_id group_id release_time request_id.source_id request_id.apid request_id.sequence_count",
+                    "release_time request_id.source_id request_id.apid request_id.sequence_count",
                     12, 14, 17),
             new Definition(11, 19, "Sub-schedule status", "time_based_subschedule_status_report",
                     "subschedule_statuses", RowShape.ARRAY, "subschedule_id status", 18),
@@ -110,12 +122,14 @@ final class ReportDecoder {
     private final List<String> spaceSystems;
     private final SequenceContainer root;
     private final XtceTmExtractor extractor;
+    private final Log log;
 
     ReportDecoder(String instance, Mdb mdb, SequenceContainer root, YConfiguration args) {
         this.root = root == null ? mdb.getRootSequenceContainer() : root;
         if (this.root == null) {
             throw new ConfigurationException("Satellite reports require a root telemetry container");
         }
+        log = new Log(ReportDecoder.class, instance);
         var config = new ProcessorConfig();
         config.setSubscribePacketNameContainers(false);
         extractor = new XtceTmExtractor(mdb, new ProcessorData(instance, "SatelliteReports", mdb, config));
@@ -131,8 +145,17 @@ final class ReportDecoder {
             for (Definition definition : DEFINITIONS) {
                 String type = definition.type();
                 types.add(type);
-                Binding binding = bind(mdb, definition, defaultPrefix, several, overrides.getConfigOrEmpty(type),
+                // Any configuration for a report type asks for that report.
+                boolean configured = overrides.containsKey(type) || correlations.containsKey(type);
+                Binding binding = bind(mdb, definition, defaultPrefix, several, configured,
+                        overrides.getConfigOrEmpty(type),
                         correlations.containsKey(type) ? correlations.getConfig(type) : null);
+                if (binding == null) {
+                    log.info("No TM[{},{}] container {}{} in the MDB; {} reports are not collected for {}",
+                            definition.service(), definition.subtype(), defaultPrefix, definition.containerName(),
+                            definition.title(), spaceSystem);
+                    continue;
+                }
                 bindings.computeIfAbsent(type, key -> new ArrayList<>()).add(binding);
                 for (int subtype : definition.requestSubtypes()) {
                     byRequest.computeIfAbsent(messageType(definition.service(), subtype), key -> new ArrayList<>())
@@ -322,12 +345,23 @@ final class ReportDecoder {
         return Double.isFinite(value) ? "decimal:" + Double.toHexString(value == 0 ? 0 : value) : null;
     }
 
+    /**
+     * The report's binding, or null when the report is optional, the MDB has no container of its default name and
+     * the configuration has no {@code reportProfiles} or {@code correlation} entry for the report type.
+     *
+     * @param configured
+     *            whether {@code reportProfiles} or {@code correlation} has an entry for the report type. Such an
+     *            entry asks for the report, so a missing container then fails start-up even for an optional report.
+     */
     private static Binding bind(Mdb mdb, Definition definition, String defaultPrefix, boolean several,
-            YConfiguration overrides, YConfiguration correlation) {
+            boolean configured, YConfiguration overrides, YConfiguration correlation) {
         validateKeys(overrides, Set.of("container", "pageNumberParameter", "totalPagesParameter", "payloadParameter"));
         String containerName = qualify(defaultPrefix, overrides.getString("container", definition.containerName()),
                 several);
         SequenceContainer container = mdb.getSequenceContainer(containerName);
+        if (container == null && OPTIONAL_REPORTS.contains(definition.type()) && !configured) {
+            return null;
+        }
         if (container == null || !containerName.equals(container.getQualifiedName())) {
             throw new ConfigurationException("Satellite report " + definition.type() + " has no MDB container "
                     + containerName);
@@ -366,7 +400,7 @@ final class ReportDecoder {
         for (String path : definition.requiredFields().split(" ")) {
             validateFieldType(container, rowPath, aggregate, path);
         }
-        for (String optional : List.of("time_range_retrieval_status", "virtual_channel")) {
+        for (String optional : OPTIONAL_FIELDS) {
             if (aggregate.getMember(optional) != null) {
                 validateFieldType(container, rowPath, aggregate, optional);
             }

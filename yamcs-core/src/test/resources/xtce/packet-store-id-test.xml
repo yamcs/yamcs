@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  PUS 15 packet store IDs as the ground MDB generator describes them: an enumeration of the mission's stores with an
+  unsigned integer encoding. A text ID of 8 characters is 64 bits, its value the space-padded ASCII read big-endian;
+  a numeric ID is N bits.
+-->
+<SpaceSystem xmlns="http://www.omg.org/spec/XTCE/20180204" name="PacketStoreIdTest">
+  <CommandMetaData>
+    <ArgumentTypeSet>
+      <IntegerArgumentType name="n_count" signed="false" sizeInBits="32">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned"/>
+      </IntegerArgumentType>
+      <!-- "HKDATA  " = 0x484B444154412020, "EVENTS  " = 0x4556454E54532020 -->
+      <EnumeratedArgumentType name="text_store_id">
+        <IntegerDataEncoding sizeInBits="64" encoding="unsigned"/>
+        <EnumerationList>
+          <Enumeration value="5209332441361227808" label="Housekeeping"/>
+          <Enumeration value="4996257039338643488" label="Events"/>
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <ArrayArgumentType name="text_store_ids" arrayTypeRef="text_store_id">
+        <DimensionList>
+          <Dimension>
+            <StartingIndex>
+              <FixedValue>0</FixedValue>
+            </StartingIndex>
+            <EndingIndex>
+              <DynamicValue>
+                <ArgumentInstanceRef argumentRef="n_count"/>
+                <LinearAdjustment intercept="-1"/>
+              </DynamicValue>
+            </EndingIndex>
+          </Dimension>
+        </DimensionList>
+      </ArrayArgumentType>
+      <!-- 0xABC -->
+      <EnumeratedArgumentType name="uint_store_id">
+        <IntegerDataEncoding sizeInBits="12" encoding="unsigned"/>
+        <EnumerationList>
+          <Enumeration value="2748" label="Housekeeping"/>
+        </EnumerationList>
+      </EnumeratedArgumentType>
+      <IntegerArgumentType name="virtual_channel" signed="false" sizeInBits="32">
+        <IntegerDataEncoding sizeInBits="8" encoding="unsigned"/>
+      </IntegerArgumentType>
+    </ArgumentTypeSet>
+    <MetaCommandSet>
+      <MetaCommand name="enable_storage_function_of_packet_stores">
+        <ArgumentList>
+          <Argument name="n_count" argumentTypeRef="n_count"/>
+          <Argument name="packet_store_ids" argumentTypeRef="text_store_ids"/>
+        </ArgumentList>
+        <CommandContainer name="enable_storage_function_of_packet_stores">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="n_count"/>
+            <ArgumentRefEntry argumentRef="packet_store_ids"/>
+          </EntryList>
+        </CommandContainer>
+      </MetaCommand>
+      <MetaCommand name="change_packet_store_virtual_channel">
+        <ArgumentList>
+          <Argument name="packet_store_id" argumentTypeRef="uint_store_id"/>
+          <Argument name="virtual_channel" argumentTypeRef="virtual_channel"/>
+        </ArgumentList>
+        <CommandContainer name="change_packet_store_virtual_channel">
+          <EntryList>
+            <ArgumentRefEntry argumentRef="packet_store_id"/>
+            <ArgumentRefEntry argumentRef="virtual_channel"/>
+          </EntryList>
+        </CommandContainer>
+      </MetaCommand>
+    </MetaCommandSet>
+  </CommandMetaData>
+</SpaceSystem>

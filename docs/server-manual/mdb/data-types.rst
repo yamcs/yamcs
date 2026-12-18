@@ -399,6 +399,96 @@ This transformation could be used for a system whose internal clock counts in se
         </ReferenceTime>
     </AbsoluteTimeParameterType>
 
+.. PIXXEL: documents the options of the fork's TimeBinaryDecoder and TimeBinaryEncoder.
+
+.. rubric:: Example 2: CCSDS CUC time decoded and encoded in Java
+
+A time in the CCSDS Unsegmented time Code (CUC, CCSDS 301.0-B-4 §3.2) can be decoded with
+:javadoc:`org.yamcs.algo.TimeBinaryDecoder` and encoded with :javadoc:`org.yamcs.algo.TimeBinaryEncoder`. They
+convert between the on-board time and Yamcs time themselves, optionally through a time correlation service, so the
+type has no ``ReferenceTime``. Their configuration is given in the algorithm text. ``SizeInBits`` is the width of the
+whole field, the P-field included when it is carried in the packet.
+
+The example below decodes a time whose P-field (``0x2E``: 4 octets of basic time, 2 of fractional time) precedes the
+time value in each packet, counted from the GPS epoch:
+
+.. code-block:: xml
+
+    <AbsoluteTimeParameterType name="onboard_time">
+        <Encoding units="seconds">
+            <BinaryDataEncoding>
+                <SizeInBits>
+                    <FixedValue>56</FixedValue>
+                </SizeInBits>
+                <FromBinaryTransformAlgorithm name="cuc_decoder">
+                    <AlgorithmText language="Java">org.yamcs.algo.TimeBinaryDecoder({"type": "CUC", "epoch": "GPS", "expectedPField": 46})</AlgorithmText>
+                </FromBinaryTransformAlgorithm>
+            </BinaryDataEncoding>
+        </Encoding>
+    </AbsoluteTimeParameterType>
+
+An argument type uses ``ToBinaryTransformAlgorithm`` with ``org.yamcs.algo.TimeBinaryEncoder`` instead.
+
+The P-field is either implicit, agreed in advance and not carried in the packet, or explicit, carried before the time
+value (ECSS-E-ST-70-41C §7.3.10, Table 7-10). The decoder takes these keys:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 25 75
+
+    * - Key
+      - Description
+    * - ``type``
+      - The time code. Only ``CUC`` is supported. Default: ``CUC``.
+    * - ``epoch``
+      - ``TAI``, ``J2000``, ``UNIX``, ``GPS``, ``CUSTOM`` or ``NONE``. The time value counts seconds from this epoch.
+        With ``NONE``, the raw on-board count is returned unchanged. Default: ``NONE``.
+    * - ``epochUTC``
+      - With ``CUSTOM``: the epoch as a UTC date, for example ``2024-01-01T00:00:00Z``. Required with ``CUSTOM``.
+    * - ``timeIncludesLeapSeconds``
+      - With ``CUSTOM``: ``true`` if the count includes the leap seconds since the epoch, ``false`` if it does not.
+        Default: ``true``.
+    * - ``pField``
+      - The first octet of an implicit P-field. Without this key the P-field is explicit: the decoder reads it from
+        each packet. The older name ``implicitPField`` is also accepted.
+    * - ``pFieldCont``
+      - The second octet of an implicit P-field, used when the extension flag (``0x80``) of ``pField`` is set. The
+        older name ``implicitPFieldCont`` is also accepted.
+    * - ``expectedPField``
+      - With an explicit P-field only: the first P-field octet (0 to 255) every packet must carry. A packet with
+        another P-field is rejected: Yamcs sends a warning event naming the parameter and both P-fields, and stops
+        decoding the packet. Without this key the decoder follows the layout each packet's P-field announces.
+    * - ``expectedPFieldCont``
+      - The second octet (0 to 127) of the expected P-field. Required when the extension flag of ``expectedPField`` is
+        set, not allowed otherwise.
+    * - ``tcoService``
+      - The name of a time correlation service of the instance. The raw on-board count is then converted with that
+        service instead of the epoch.
+
+``expectedPField`` cannot be combined with ``pField`` or ``pFieldCont``. An older Yamcs ignores the ``expectedPField``
+keys, so it still decodes the explicit P-field, only without the check. Data decoders are created when a processor first
+decodes the field, not when the MDB loads, so a configuration error shows up then, as a warning event for each packet
+that contains the field.
+
+The encoder takes ``type``, ``epoch`` (default ``GPS``), ``epochUTC``, ``timeIncludesLeapSeconds`` and
+``tcoService`` as above, and:
+
+.. list-table::
+    :header-rows: 1
+    :widths: 25 75
+
+    * - Key
+      - Description
+    * - ``pField``
+      - The first P-field octet. Required: it gives the layout of the time value. The older name ``pfield`` is also
+        accepted.
+    * - ``pFieldCont``
+      - The second P-field octet, used when the extension flag of ``pField`` is set. The older name ``pfieldCont``
+        is also accepted.
+    * - ``implicitPField``
+      - ``true`` if the P-field is implicit and not written, ``false`` to write it before the time value. The older
+        name ``implicitPfield`` is also accepted. Default: ``true``.
+
 
 Enumerated data type
 --------------------

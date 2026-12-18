@@ -3,6 +3,7 @@ package org.yamcs.simulator;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigInteger;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -28,8 +29,11 @@ import org.yamcs.YConfiguration;
 import org.yamcs.security.sdls.SdlsSecurityAssociation;
 import org.yamcs.security.sdls.SdlsSecurityAssociationFactory;
 import org.yamcs.simulator.pus.Pus11ScheduleConfig;
+import org.yamcs.simulator.pus.Pus22ScheduleConfig;
 import org.yamcs.simulator.pus.PusMdbTelemetry;
 import org.yamcs.simulator.pus.PusPacketConfig;
+import org.yamcs.simulator.pus.PusPacketStoreIds;
+import org.yamcs.simulator.pus.PusScheduleId;
 import org.yamcs.simulator.pus.PusSimulator;
 import org.yamcs.simulator.pus.PusTimeEncoding;
 import org.yamcs.simulator.pus.PusTimeEncoding.Epoch;
@@ -101,7 +105,10 @@ public class SimulatorCommander extends ProcessRunner {
         pusSpec.addOption("storageTimeEncoding", OptionType.MAP).withSpec(storageTimeSpec);
         pusSpec.addOption("timeEncoding", OptionType.MAP).withSpec(pusTimeEncodingSpec);
         pusSpec.addOption("apid", OptionType.INTEGER);
+        // spareBytes sets the TM and the TC spare width; tmSpareBytes and tcSpareBytes override one of them
         pusSpec.addOption("spareBytes", OptionType.INTEGER);
+        pusSpec.addOption("tmSpareBytes", OptionType.INTEGER);
+        pusSpec.addOption("tcSpareBytes", OptionType.INTEGER);
         pusSpec.addOption("packetStoreSizeUnitBytes", OptionType.INTEGER);
         pusSpec.addOption("tmPacketCrc", OptionType.BOOLEAN);
         pusSpec.addOption("tcPacketCrc", OptionType.BOOLEAN);
@@ -128,15 +135,33 @@ public class SimulatorCommander extends ProcessRunner {
         telemetrySpec.addOption("eventPeriodMillis", OptionType.INTEGER);
         pusSpec.addOption("telemetry", OptionType.MAP).withSpec(telemetrySpec);
 
-        Spec pus11IdSpec = new Spec();
-        pus11IdSpec.addOption("bytes", OptionType.INTEGER);
-        pus11IdSpec.addOption("default", OptionType.INTEGER);
+        // sub-schedule or group id: present only with enabled: true, like in the ground command postprocessor
+        Spec scheduleIdSpec = new Spec();
+        scheduleIdSpec.addOption("enabled", OptionType.BOOLEAN);
+        scheduleIdSpec.addOption("bytes", OptionType.INTEGER);
+        scheduleIdSpec.addOption("default", OptionType.INTEGER);
         Spec scheduleSpec = new Spec();
         scheduleSpec.addOption("wrapperCrc", OptionType.BOOLEAN);
         scheduleSpec.addOption("implicitPfield", OptionType.BOOLEAN);
-        scheduleSpec.addOption("subScheduleId", OptionType.MAP).withSpec(pus11IdSpec);
-        scheduleSpec.addOption("groupId", OptionType.MAP).withSpec(pus11IdSpec);
+        scheduleSpec.addOption("subScheduleId", OptionType.MAP).withSpec(scheduleIdSpec);
+        scheduleSpec.addOption("groupId", OptionType.MAP).withSpec(scheduleIdSpec);
         pusSpec.addOption("pus11", OptionType.MAP).withSpec(scheduleSpec);
+        Spec positionScheduleSpec = new Spec();
+        positionScheduleSpec.addOption("subScheduleId", OptionType.MAP).withSpec(scheduleIdSpec);
+        positionScheduleSpec.addOption("groupId", OptionType.MAP).withSpec(scheduleIdSpec);
+        pusSpec.addOption("pus22", OptionType.MAP).withSpec(positionScheduleSpec);
+
+        // ST[15] packet store ID, as the ground MDB describes it: without the block, one-byte numbers
+        Spec packetStoreSpec = new Spec();
+        packetStoreSpec.addOption("label", OptionType.STRING).withRequired(true);
+        // text for TEXT, a number for UINT; checked in addPacketStoreOptions
+        packetStoreSpec.addOption("id", OptionType.ANY).withRequired(true);
+        Spec packetStoresSpec = new Spec();
+        packetStoresSpec.addOption("idType", OptionType.STRING).withRequired(true).withChoices("TEXT", "UINT");
+        packetStoresSpec.addOption("idSize", OptionType.INTEGER).withRequired(true);
+        packetStoresSpec.addOption("stores", OptionType.LIST).withElementType(OptionType.MAP)
+                .withSpec(packetStoreSpec);
+        pusSpec.addOption("packetStores", OptionType.MAP).withSpec(packetStoresSpec);
 
         Spec perfTestSpec = new Spec();
         perfTestSpec.addOption("numPackets", OptionType.INTEGER);
@@ -246,8 +271,14 @@ public class SimulatorCommander extends ProcessRunner {
         if (config.containsKey("pus")) {
             YConfiguration pusArgs = config.getConfig("pus");
             boolean tcCrc = pusArgs.getBoolean("tcPacketCrc", defaultOptions.pusTcPacketCrc);
+            int spareBytes = pusArgs.getInt("spareBytes", defaultOptions.pusSpareBytes);
+            int tmSpareBytes = pusArgs.getInt("tmSpareBytes", spareBytes);
+            int tcSpareBytes = pusArgs.getInt("tcSpareBytes", spareBytes);
+            checkSpareWidths(pusArgs, spareBytes, tmSpareBytes, tcSpareBytes);
             cmdl.addAll(List.of("--pus-apid", Integer.toString(pusArgs.getInt("apid", defaultOptions.pusApid)),
-                    "--pus-spare-bytes", Integer.toString(pusArgs.getInt("spareBytes", defaultOptions.pusSpareBytes)),
+                    "--pus-spare-bytes", Integer.toString(spareBytes),
+                    "--pus-tm-spare-bytes", Integer.toString(tmSpareBytes),
+                    "--pus-tc-spare-bytes", Integer.toString(tcSpareBytes),
                     "--pus-packet-store-size-unit-bytes", Integer.toString(
                             pusArgs.getInt("packetStoreSizeUnitBytes", defaultOptions.pusPacketStoreSizeUnitBytes)),
                     "--pus-tm-packet-crc", Boolean.toString(pusArgs.getBoolean("tmPacketCrc", defaultOptions.pusTmPacketCrc)),
@@ -270,8 +301,16 @@ public class SimulatorCommander extends ProcessRunner {
                     cmdl.addAll(List.of("--pus11-tc-implicit-p-field",
                             Boolean.toString(schedule.getBoolean("implicitPfield"))));
                 }
-                addPus11IdOptions(cmdl, schedule, "subScheduleId", "subschedule");
-                addPus11IdOptions(cmdl, schedule, "groupId", "group");
+                addScheduleIdOptions(cmdl, schedule, "pus11", "subScheduleId", "subschedule");
+                addScheduleIdOptions(cmdl, schedule, "pus11", "groupId", "group");
+            }
+            if (pusArgs.containsKey("pus22")) {
+                YConfiguration positionSchedule = pusArgs.getConfig("pus22");
+                addScheduleIdOptions(cmdl, positionSchedule, "pus22", "subScheduleId", "subschedule");
+                addScheduleIdOptions(cmdl, positionSchedule, "pus22", "groupId", "group");
+            }
+            if (pusArgs.containsKey("packetStores")) {
+                addPacketStoreOptions(cmdl, pusArgs.getConfig("packetStores"));
             }
             if (pusArgs.containsKey("storageTimeEncoding")) {
                 YConfiguration storageTime = pusArgs.getConfig("storageTimeEncoding");
@@ -438,12 +477,149 @@ public class SimulatorCommander extends ProcessRunner {
         }).toList();
     }
 
-    private static void addPus11IdOptions(List<String> args, YConfiguration schedule, String key, String option) {
+    /**
+     * Passes the switch, width and default of the sub-schedule or group id block {@code key} of a configured
+     * {@code pus11} or {@code pus22} block. As in the ground command postprocessor, only {@code enabled: true}
+     * switches the identifier on: without the block, or without {@code enabled}, it is absent from the packets.
+     * Without the {@code pus11} or {@code pus22} block itself, this is not called and both identifiers stay absent.
+     * <p>
+     * The width and default of an enabled identifier are checked here with the rules of {@link PusScheduleId}, so a
+     * mistake stops the Yamcs instance instead of only the simulator process.
+     */
+    private static void addScheduleIdOptions(List<String> args, YConfiguration schedule, String service, String key,
+            String option) {
+        String prefix = "--" + service + "-" + option;
+        boolean enabled = false;
         if (schedule.containsKey(key)) {
             YConfiguration id = schedule.getConfig(key);
-            args.addAll(List.of("--pus11-" + option + "-bytes", Integer.toString(id.getInt("bytes", 1)),
-                    "--pus11-" + option + "-default", Long.toString(id.getLong("default", 0))));
+            enabled = id.getBoolean("enabled", false);
+            if (enabled) {
+                int bytes = id.getInt("bytes", 1);
+                long defaultValue = id.getLong("default", 0);
+                new PusScheduleId(true, bytes, defaultValue).check("pus -> " + service + " -> " + key);
+                args.addAll(List.of(prefix + "-bytes", Integer.toString(bytes),
+                        prefix + "-default", Long.toString(defaultValue)));
+            }
         }
+        args.addAll(List.of(prefix + "-enabled", Boolean.toString(enabled)));
+    }
+
+    /**
+     * Checks the TM and TC spare widths the simulator gets, with the rules of {@link PusPacketConfig}, so a mistake
+     * stops the Yamcs instance instead of only the simulator process. The error names the key the width came from:
+     * {@code spareBytes} sets both widths unless {@code tmSpareBytes} or {@code tcSpareBytes} is given. When both are
+     * given, {@code spareBytes} is unused, but a value that no width could take is still rejected.
+     */
+    private static void checkSpareWidths(YConfiguration pus, int spareBytes, int tmSpareBytes, int tcSpareBytes) {
+        if (pus.containsKey("tmSpareBytes")) {
+            PusPacketConfig.checkTmSpareBytes("pus -> tmSpareBytes", tmSpareBytes);
+        } else {
+            try {
+                PusPacketConfig.checkTmSpareBytes("pus -> spareBytes", tmSpareBytes);
+            } catch (ConfigurationException e) {
+                // a width meant for the TC spare alone: tell how to keep the TM width apart
+                throw new ConfigurationException(e.getMessage() + ". spareBytes sets the TM spare width too:"
+                        + " set pus -> tmSpareBytes for the TM and pus -> tcSpareBytes for the TC", e);
+            }
+        }
+        String tcKey = pus.containsKey("tcSpareBytes") ? "pus -> tcSpareBytes" : "pus -> spareBytes";
+        PusPacketConfig.checkTcSpareBytes(tcKey, tcSpareBytes);
+        if (pus.containsKey("spareBytes") && pus.containsKey("tmSpareBytes") && pus.containsKey("tcSpareBytes")) {
+            // both widths are overridden, so spareBytes is unused; the TC range is the wider of the two
+            PusPacketConfig.checkTcSpareBytes("pus -> spareBytes", spareBytes);
+        }
+    }
+
+    /**
+     * Packet settings. {@code --pus-spare-bytes} gives the spare width of TM and TC, unless
+     * {@code --pus-tm-spare-bytes} or {@code --pus-tc-spare-bytes} sets one of them.
+     */
+    static PusPacketConfig pusPacketConfig(SimulatorArgs args) {
+        boolean tcCrc = args.pusTcPacketCrc;
+        int tmSpareBytes = args.pusSpareBytes;
+        if (args.pusTmSpareBytes != null) {
+            tmSpareBytes = args.pusTmSpareBytes;
+        }
+        int tcSpareBytes = args.pusSpareBytes;
+        if (args.pusTcSpareBytes != null) {
+            tcSpareBytes = args.pusTcSpareBytes;
+        }
+        return new PusPacketConfig(args.pusApid, tmSpareBytes, tcSpareBytes, args.pusTmPacketCrc, tcCrc,
+                args.pus11WrapperCrc == null ? tcCrc : args.pus11WrapperCrc,
+                args.pus22WrapperCrc == null ? tcCrc : args.pus22WrapperCrc,
+                args.pusEmbeddedTcCrc == null ? tcCrc : args.pusEmbeddedTcCrc,
+                args.pusPacketStoreSizeUnitBytes);
+    }
+
+    static Pus11ScheduleConfig pus11ScheduleConfig(SimulatorArgs args, PusTimeEncoding timeEncoding) {
+        PusTimeEncoding scheduleTime = args.pus11TcImplicitPfield == null ? timeEncoding
+                : new PusTimeEncoding(args.pusTimePfield, args.pusTimePfieldCont, args.pus11TcImplicitPfield,
+                        timeEncoding.epoch());
+        var subScheduleId = new PusScheduleId(args.pus11SubScheduleEnabled, args.pus11SubScheduleBytes,
+                args.pus11SubScheduleDefault);
+        var groupId = new PusScheduleId(args.pus11GroupEnabled, args.pus11GroupBytes, args.pus11GroupDefault);
+        return new Pus11ScheduleConfig(scheduleTime, subScheduleId, groupId);
+    }
+
+    static Pus22ScheduleConfig pus22ScheduleConfig(SimulatorArgs args) {
+        var subScheduleId = new PusScheduleId(args.pus22SubScheduleEnabled, args.pus22SubScheduleBytes,
+                args.pus22SubScheduleDefault);
+        var groupId = new PusScheduleId(args.pus22GroupEnabled, args.pus22GroupBytes, args.pus22GroupDefault);
+        return new Pus22ScheduleConfig(subScheduleId, groupId);
+    }
+
+    /**
+     * Passes the type, size and stores of the {@code pus.packetStores} block. They are checked here as well, so a
+     * mistake stops the Yamcs instance instead of only the simulator process.
+     */
+    static void addPacketStoreOptions(List<String> args, YConfiguration packetStores) {
+        String type = packetStores.getString("idType");
+        int size = packetStores.getInt("idSize");
+        List<String> entries = new ArrayList<>();
+        if (packetStores.containsKey("stores")) {
+            for (YConfiguration store : packetStores.getConfigList("stores")) {
+                String label = store.getString("label");
+                entries.add(PusPacketStoreIds.entry(label, packetStoreIdText(store, type, label)));
+            }
+        }
+        PusPacketStoreIds.parse(type, size, entries);
+        args.addAll(List.of("--pus-packet-store-id-type", type,
+                "--pus-packet-store-id-size", Integer.toString(size)));
+        for (String entry : entries) {
+            args.addAll(List.of("--pus-packet-store", entry));
+        }
+    }
+
+    /**
+     * The {@code id} of a store as text: a TEXT ID must be a YAML string, so that an unquoted ID such as
+     * {@code 0010} or {@code ON} is not silently read as a number or a boolean; a UINT ID may be a number or a string.
+     */
+    private static String packetStoreIdText(YConfiguration store, String type, String label) {
+        Object id = store.get("id");
+        if (id instanceof String text) {
+            return text;
+        }
+        boolean integer = id instanceof Integer || id instanceof Long || id instanceof BigInteger;
+        if ("UINT".equals(type) && integer) {
+            return id.toString();
+        }
+        throw new ConfigurationException(store.getPath(), "the ID of packet store '" + label + "' must be "
+                + ("UINT".equals(type) ? "an unsigned integer" : "a string (quote it)") + ", got " + id);
+    }
+
+    /** The ST[15] packet store ID: the built-in one-byte numbers unless a type is given. */
+    static PusPacketStoreIds pusPacketStoreIds(SimulatorArgs args) {
+        if (args.pusPacketStoreIdType == null) {
+            if (args.pusPacketStoreIdSize != null || !args.pusPacketStores.isEmpty()) {
+                throw new ConfigurationException(
+                        "--pus-packet-store-id-size and --pus-packet-store need --pus-packet-store-id-type");
+            }
+            return PusPacketStoreIds.DEFAULT;
+        }
+        if (args.pusPacketStoreIdSize == null) {
+            throw new ConfigurationException("--pus-packet-store-id-type needs --pus-packet-store-id-size");
+        }
+        return PusPacketStoreIds.parse(args.pusPacketStoreIdType, args.pusPacketStoreIdSize, args.pusPacketStores);
     }
 
     public static List<Service> createServices(SimulatorArgs runtimeOptions) {
@@ -477,25 +653,16 @@ public class SimulatorCommander extends ProcessRunner {
             PusTimeEncoding storageTime = new PusTimeEncoding(runtimeOptions.pusStorageTimePfield,
                     runtimeOptions.pusStorageTimePfieldCont, true,
                     Epoch.valueOf(runtimeOptions.pusStorageTimeEpoch.toUpperCase()));
-            boolean tcCrc = runtimeOptions.pusTcPacketCrc;
-            PusPacketConfig packetConfig = new PusPacketConfig(runtimeOptions.pusApid, runtimeOptions.pusSpareBytes,
-                    runtimeOptions.pusTmPacketCrc, tcCrc,
-                    runtimeOptions.pus11WrapperCrc == null ? tcCrc : runtimeOptions.pus11WrapperCrc,
-                    runtimeOptions.pus22WrapperCrc == null ? tcCrc : runtimeOptions.pus22WrapperCrc,
-                    runtimeOptions.pusEmbeddedTcCrc == null ? tcCrc : runtimeOptions.pusEmbeddedTcCrc,
-                    runtimeOptions.pusPacketStoreSizeUnitBytes);
-            PusTimeEncoding scheduleTime = runtimeOptions.pus11TcImplicitPfield == null ? timeEncoding
-                    : new PusTimeEncoding(runtimeOptions.pusTimePfield, runtimeOptions.pusTimePfieldCont,
-                            runtimeOptions.pus11TcImplicitPfield, timeEncoding.epoch());
-            Pus11ScheduleConfig scheduleConfig = new Pus11ScheduleConfig(scheduleTime,
-                    runtimeOptions.pus11SubScheduleBytes, runtimeOptions.pus11SubScheduleDefault,
-                    runtimeOptions.pus11GroupBytes, runtimeOptions.pus11GroupDefault);
+            PusPacketConfig packetConfig = pusPacketConfig(runtimeOptions);
+            Pus11ScheduleConfig scheduleConfig = pus11ScheduleConfig(runtimeOptions, timeEncoding);
+            Pus22ScheduleConfig positionScheduleConfig = pus22ScheduleConfig(runtimeOptions);
+            PusPacketStoreIds packetStoreIds = pusPacketStoreIds(runtimeOptions);
             pktFactory = TcPacketFactory.pusPacketFactory(packetConfig);
             var telemetryMdbLoaders = runtimeOptions.pusTelemetryMdbLoaders;
             PusMdbTelemetry telemetry = telemetryMdbLoaders == null ? null
                     : PusMdbTelemetry.load(decodeMdbLoaders(telemetryMdbLoaders));
             PusSimulator pus = new PusSimulator(dataDir, timeEncoding, storageTime, packetConfig, scheduleConfig,
-                    telemetry == null);
+                    positionScheduleConfig, packetStoreIds, telemetry == null);
             if (telemetry != null) {
                 pus.configureMdbTelemetry(telemetry,
                         runtimeOptions.pusHousekeepingPeriod, runtimeOptions.pusEventPeriod);

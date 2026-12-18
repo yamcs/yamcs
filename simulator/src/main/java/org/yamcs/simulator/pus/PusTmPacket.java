@@ -21,7 +21,7 @@ import org.yamcs.simulator.SimulatorCcsdsPacket;
  *  message type counter - 16 bits
  *  destination Id - 16 bits
  *  time - configurable CUC width
- *  spare field - four bytes in the current profile
+ *  spare field - 0 or 4 bytes (PusPacketConfig.tmSpareBytes)
  * </pre>
  * 
  * 
@@ -32,7 +32,7 @@ public class PusTmPacket extends SimulatorCcsdsPacket {
     public static final int SH_OFFSET = 6;
     private static final int TIME_OFFSET = SH_OFFSET + 7;
     public static final int DATA_OFFSET = TIME_OFFSET + PusTimeEncoding.DEFAULT.getEncodedLength()
-            + PusPacketConfig.DEFAULT.spareBytes();
+            + PusPacketConfig.DEFAULT.tmSpareBytes();
 
     private static final ConcurrentHashMap<Integer, AtomicInteger> countMap = new ConcurrentHashMap<>();
     private final int dataOffset;
@@ -40,7 +40,7 @@ public class PusTmPacket extends SimulatorCcsdsPacket {
     private final int crcLength;
 
     public PusTmPacket(byte[] packet) {
-        this(packet, PusTimeEncoding.DEFAULT, PusPacketConfig.DEFAULT.spareBytes(), PusPacketConfig.DEFAULT.tmCrc());
+        this(packet, PusTimeEncoding.DEFAULT, PusPacketConfig.DEFAULT.tmSpareBytes(), PusPacketConfig.DEFAULT.tmCrc());
     }
 
     public PusTmPacket(byte[] packet, PusTimeEncoding timeEncoding, int spareBytes, boolean crc) {
@@ -55,7 +55,7 @@ public class PusTmPacket extends SimulatorCcsdsPacket {
     }
 
     public PusTmPacket(int apid, int userDataLength, int type, int subtype, PusTimeEncoding timeEncoding) {
-        this(apid, userDataLength, type, subtype, timeEncoding, PusPacketConfig.DEFAULT.spareBytes(),
+        this(apid, userDataLength, type, subtype, timeEncoding, PusPacketConfig.DEFAULT.tmSpareBytes(),
                 PusPacketConfig.DEFAULT.tmCrc());
     }
 

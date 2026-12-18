@@ -8,12 +8,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.yamcs.utils.StringConverter.hexStringToArray;
 
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.yamcs.CommandOption;
 import org.yamcs.ConfigurationException;
 import org.yamcs.YConfiguration;
 import org.yamcs.YamcsServer;
@@ -52,16 +56,16 @@ public class PusCommandPostprocessorTest {
                 "timeEncoding", Map.of("implicitPfield", false, "pfield", 0x2f),
                 "pus11Apid", 5,
                 "pus11", Map.of(
-                        "subScheduleId", Map.of("bytes", 1, "default", 1),
-                        "groupId", Map.of("bytes", 1, "default", 4))));
+                        "subScheduleId", Map.of("enabled", true, "bytes", 1, "default", 1),
+                        "groupId", Map.of("enabled", true, "bytes", 1, "default", 4))));
     }
 
     private static YConfiguration pus22SchedulingConfig() {
         return YConfiguration.wrap(Map.of(
                 "errorDetection", Map.of("type", "CRC-16-CCIIT"),
                 "pus22", Map.of(
-                        "subScheduleId", Map.of("bytes", 1, "default", 1),
-                        "groupId", Map.of("bytes", 1, "default", 4))));
+                        "subScheduleId", Map.of("enabled", true, "bytes", 1, "default", 1),
+                        "groupId", Map.of("enabled", true, "bytes", 1, "default", 4))));
     }
 
     /** minimal 16 byte CCSDS TC packet, APID 100 */
@@ -132,8 +136,8 @@ public class PusCommandPostprocessorTest {
                 "pus11Crc", false,
                 "embeddedTcCrc", false,
                 "timeEncoding", Map.of("pfield", 46),
-                "pus11", Map.of("subScheduleId", Map.of("bytes", 1, "default", 4),
-                        "groupId", Map.of("bytes", 1, "default", 7)))));
+                "pus11", Map.of("subScheduleId", Map.of("enabled", true, "bytes", 1, "default", 4),
+                        "groupId", Map.of("enabled", true, "bytes", 1, "default", 7)))));
         var prepared = pc(innerCommand(), attr("pus11ScheduleAt", ValueHelper.newTimestampValue(1_000_000_000L)));
         byte[] wrapped = pp.process(prepared);
         assertArrayEquals(new byte[] { 0, 0, 0, 0, 4, 1, 7 }, Arrays.copyOfRange(wrapped, 11, 18));
@@ -317,8 +321,8 @@ public class PusCommandPostprocessorTest {
         var pp = newPostprocessor(YConfiguration.wrap(Map.of(
                 "errorDetection", Map.of("type", "CRC-16-CCIIT"), "pus11Apid", 5,
                 "pus11", Map.of("sourceId", 0x1234, "ackFlags", 9,
-                        "subScheduleId", Map.of("bytes", 1, "default", 3),
-                        "groupId", Map.of("bytes", 1, "default", 4)))));
+                        "subScheduleId", Map.of("enabled", true, "bytes", 1, "default", 3),
+                        "groupId", Map.of("enabled", true, "bytes", 1, "default", 4)))));
 
         byte[] processed = pp.process(newCommand(true));
         assertEquals(0x29, processed[6] & 0xFF);
@@ -412,7 +416,7 @@ public class PusCommandPostprocessorTest {
             for (String field : new String[] { "subScheduleId", "groupId" }) {
                 for (long invalid : new long[] { -1, 256 }) {
                     assertThrows(ConfigurationException.class, () -> newPostprocessor(YConfiguration.wrap(Map.of(
-                            service, Map.of(field, Map.of("bytes", 1, "default", invalid))))));
+                            service, Map.of(field, Map.of("enabled", true, "bytes", 1, "default", invalid))))));
                 }
             }
         }
@@ -425,7 +429,7 @@ public class PusCommandPostprocessorTest {
                     ValueHelper.newValue(1.5), ValueHelper.newValue(Double.NaN),
                     ValueHelper.newValue(Double.POSITIVE_INFINITY), ValueHelper.newValue(true) }) {
                 var pp = newPostprocessor(YConfiguration.wrap(Map.of("pus" + service,
-                        Map.of("groupId", Map.of("bytes", 1)))));
+                        Map.of("groupId", Map.of("enabled", true, "bytes", 1)))));
                 var command = scheduledCommand(service);
                 command.addAttribute(attr("pus" + service + "GroupId", invalid));
                 assertNull(pp.process(command), "service=" + service + ", id=" + invalid);
@@ -508,6 +512,170 @@ public class PusCommandPostprocessorTest {
         var pp = newPostprocessor(YConfiguration.wrap(Map.of("pus11Apid", 5)));
         assertFalse(pp.pus11Crc);
         assertTrue(newPostprocessor(schedulingConfig()).pus11Crc);
+    }
+
+    // Sub-schedule and group id switches: pus11/pus22 -> subScheduleId/groupId -> enabled
+
+    // Options taken out of the server-wide registry by unregisterIdOptions, put back by restoreIdOptions
+    private final List<CommandOption> removedIdOptions = new ArrayList<>();
+
+    /**
+     * Removes the sub-schedule and group id options from the server-wide registry, so that a test sees which ones a
+     * new postprocessor registers. Registration is otherwise global and permanent, so {@link #restoreIdOptions()}
+     * puts the removed options back after the test.
+     */
+    private void unregisterIdOptions() {
+        var iterator = YamcsServer.getServer().getCommandOptions().iterator();
+        while (iterator.hasNext()) {
+            CommandOption option = iterator.next();
+            String id = option.getId();
+            if (id.endsWith("SubScheduleId") || id.endsWith("GroupId")) {
+                removedIdOptions.add(option);
+                iterator.remove();
+            }
+        }
+    }
+
+    /**
+     * Puts back the options that {@link #unregisterIdOptions()} removed, so that other tests see the registry as it
+     * was. An option registered again during the test is left alone: adding an id twice throws.
+     */
+    @AfterEach
+    void restoreIdOptions() {
+        var server = YamcsServer.getServer();
+        for (CommandOption option : removedIdOptions) {
+            if (!server.hasCommandOption(option.getId())) {
+                server.addCommandOption(option);
+            }
+        }
+        removedIdOptions.clear();
+    }
+
+    /** A pus11 or pus22 block whose sub-schedule and group id blocks are both {@code id}. */
+    private static YConfiguration idSwitchConfig(int service, Map<String, Object> id) {
+        return YConfiguration.wrap(Map.of("pus" + service, Map.of("subScheduleId", id, "groupId", id)));
+    }
+
+    /** The wrapper built by a postprocessor whose pus11 or pus22 block has no id block. */
+    private static byte[] wrapperWithoutIds(int service) {
+        var pp = newPostprocessor(YConfiguration.wrap(Map.of("pus" + service, Map.of())));
+        return pp.process(scheduledCommand(service));
+    }
+
+    @Test
+    public void testIdFieldsWrittenWhenEnabled() {
+        var server = YamcsServer.getServer();
+        for (int service : new int[] { 11, 22 }) {
+            unregisterIdOptions();
+            var pp = newPostprocessor(idSwitchConfig(service, Map.of("enabled", true, "bytes", 2, "default", 0x0102)));
+            assertTrue(server.hasCommandOption("pus" + service + "SubScheduleId"));
+            assertTrue(server.hasCommandOption("pus" + service + "GroupId"));
+
+            var command = scheduledCommand(service);
+            int length = pp.getBinaryLength(command);
+            byte[] wrapper = pp.process(command);
+            // ECSS-E-ST-70-41C §6.11/§6.22: source id (bytes 9-10), sub-schedule id, N, group id, then the tag
+            assertArrayEquals(new byte[] { 1, 2, 1, 1, 2 }, Arrays.copyOfRange(wrapper, 11, 16), "service " + service);
+            assertEquals(wrapperWithoutIds(service).length + 4, wrapper.length);
+            assertEquals(length, wrapper.length);
+        }
+    }
+
+    @Test
+    public void testIdFieldsLeftOutWhenDisabled() {
+        var server = YamcsServer.getServer();
+        for (int service : new int[] { 11, 22 }) {
+            unregisterIdOptions();
+            var pp = newPostprocessor(idSwitchConfig(service, Map.of("enabled", false, "bytes", 2, "default", 1)));
+            assertFalse(server.hasCommandOption("pus" + service + "SubScheduleId"));
+            assertFalse(server.hasCommandOption("pus" + service + "GroupId"));
+
+            var command = scheduledCommand(service);
+            int length = pp.getBinaryLength(command);
+            byte[] wrapper = pp.process(command);
+            assertArrayEquals(wrapperWithoutIds(service), wrapper, "service " + service);
+            assertEquals(1, wrapper[11]); // N right after the source id
+            assertEquals(length, wrapper.length);
+        }
+    }
+
+    @Test
+    public void testIdFieldsLeftOutWhenEnabledMissing() {
+        var server = YamcsServer.getServer();
+        for (int service : new int[] { 11, 22 }) {
+            unregisterIdOptions();
+            // the block alone, with a width and a default, switches nothing on
+            var pp = newPostprocessor(idSwitchConfig(service, Map.of("bytes", 2, "default", 1)));
+            assertFalse(server.hasCommandOption("pus" + service + "SubScheduleId"));
+            assertFalse(server.hasCommandOption("pus" + service + "GroupId"));
+
+            var command = scheduledCommand(service);
+            int length = pp.getBinaryLength(command);
+            byte[] wrapper = pp.process(command);
+            assertArrayEquals(wrapperWithoutIds(service), wrapper, "service " + service);
+            assertEquals(length, wrapper.length);
+        }
+    }
+
+    @Test
+    public void testIdSwitchesAreIndependent() {
+        var pp = newPostprocessor(YConfiguration.wrap(Map.of("pus11", Map.of(
+                "subScheduleId", Map.of("enabled", false, "default", 9),
+                "groupId", Map.of("enabled", true, "default", 7)))));
+        byte[] wrapper = pp.process(scheduledCommand(11));
+        assertEquals(1, wrapper[11]); // N, no sub-schedule id before it
+        assertEquals(7, wrapper[12]); // group id
+        assertEquals(wrapperWithoutIds(11).length + 1, wrapper.length);
+    }
+
+    @Test
+    public void testIdSwitchAcceptsSubstitutedValue() {
+        // a mission configuration sets the switch from an environment variable, which YAML delivers as a string
+        String unset = "${env.PUS_COMMAND_POSTPROCESSOR_TEST_UNSET_VARIABLE:true}";
+        var pp = newPostprocessor(idSwitchConfig(11, Map.of("enabled", unset)));
+        assertEquals(wrapperWithoutIds(11).length + 2, pp.process(scheduledCommand(11)).length);
+    }
+
+    @Test
+    public void testUnknownIdOptionRejected() {
+        for (int service : new int[] { 11, 22 }) {
+            assertThrows(ConfigurationException.class,
+                    () -> newPostprocessor(idSwitchConfig(service, Map.of("enable", true))));
+        }
+    }
+
+    // TC spare field: any width from 0 to 64 bytes
+
+    @Test
+    public void testAnySpareWidth() {
+        for (int spare : new int[] { 0, 1, 3, 4, 7, 64 }) {
+            for (int service : new int[] { 11, 22 }) {
+                var pp = newPostprocessor(YConfiguration.wrap(Map.of("spareBytes", spare, "pus" + service,
+                        Map.of("groupId", Map.of("enabled", true, "default", 5)))));
+                var command = scheduledCommand(service);
+                int length = pp.getBinaryLength(command);
+                byte[] wrapper = pp.process(command);
+                String context = "spare " + spare + ", service " + service;
+                // the zero spare field follows the source id, then N and the group id
+                assertArrayEquals(new byte[spare], Arrays.copyOfRange(wrapper, 11, 11 + spare), context);
+                assertEquals(1, wrapper[11 + spare], context);
+                assertEquals(5, wrapper[12 + spare], context);
+                assertEquals(length, wrapper.length, context);
+                assertEquals(length - 7, ByteArrayUtils.decodeUnsignedShort(wrapper, 4), context);
+                // the original command, after the 6 byte release time or position tag
+                byte[] inner = hexStringToArray(INNER_TC);
+                assertArrayEquals(Arrays.copyOfRange(inner, 6, inner.length),
+                        Arrays.copyOfRange(wrapper, 19 + spare + 6, wrapper.length), context);
+            }
+        }
+    }
+
+    @Test
+    public void testSpareWidthOutOfRangeRejected() {
+        for (int spare : new int[] { -1, PusCommandPostprocessor.MAX_SPARE_BYTES + 1 }) {
+            assertThrows(ConfigurationException.class,
+                    () -> newPostprocessor(YConfiguration.wrap(Map.of("spareBytes", spare))));
+        }
     }
 
     private static PreparedCommand newCommand(boolean scheduled) {

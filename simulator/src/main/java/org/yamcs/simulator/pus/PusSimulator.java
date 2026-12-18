@@ -78,6 +78,8 @@ public class PusSimulator extends AbstractSimulator {
     final PusTimeEncoding storageTimeEncoding;
     final PusPacketConfig packetConfig;
     final Pus11ScheduleConfig scheduleConfig;
+    final Pus22ScheduleConfig positionScheduleConfig;
+    final PusPacketStoreIds packetStoreIds;
     final int apid;
 
     FlightDataHandler flightDataHandler;
@@ -129,10 +131,30 @@ public class PusSimulator extends AbstractSimulator {
 
     public PusSimulator(File dataDir, PusTimeEncoding timeEncoding, PusTimeEncoding storageTimeEncoding,
             PusPacketConfig packetConfig, Pus11ScheduleConfig scheduleConfig, boolean demoHousekeeping) {
+        this(dataDir, timeEncoding, storageTimeEncoding, packetConfig, scheduleConfig, Pus22ScheduleConfig.DEFAULT,
+                demoHousekeeping);
+    }
+
+    public PusSimulator(File dataDir, PusTimeEncoding timeEncoding, PusTimeEncoding storageTimeEncoding,
+            PusPacketConfig packetConfig, Pus11ScheduleConfig scheduleConfig,
+            Pus22ScheduleConfig positionScheduleConfig, boolean demoHousekeeping) {
+        this(dataDir, timeEncoding, storageTimeEncoding, packetConfig, scheduleConfig, positionScheduleConfig,
+                PusPacketStoreIds.DEFAULT, demoHousekeeping);
+    }
+
+    /**
+     * @param packetStoreIds
+     *            type, size and stores of the ST[15] packet store ID
+     */
+    public PusSimulator(File dataDir, PusTimeEncoding timeEncoding, PusTimeEncoding storageTimeEncoding,
+            PusPacketConfig packetConfig, Pus11ScheduleConfig scheduleConfig,
+            Pus22ScheduleConfig positionScheduleConfig, PusPacketStoreIds packetStoreIds, boolean demoHousekeeping) {
         this.timeEncoding = timeEncoding;
         this.storageTimeEncoding = storageTimeEncoding;
         this.packetConfig = packetConfig;
         this.scheduleConfig = scheduleConfig;
+        this.positionScheduleConfig = positionScheduleConfig;
+        this.packetStoreIds = packetStoreIds;
         this.apid = packetConfig.apid();
         powerDataHandler = new PowerHandler();
         rcsHandler = new RCSHandler();
@@ -342,7 +364,7 @@ public class PusSimulator extends AbstractSimulator {
 
     PusTmPacket newPacketForApid(int packetApid, int type, int subtype, int userDataLength) {
         var packet = new PusTmPacket(packetApid, userDataLength, type, subtype, timeEncoding,
-                packetConfig.spareBytes(), packetConfig.tmCrc());
+                packetConfig.tmSpareBytes(), packetConfig.tmCrc());
         if (type == 11 || type == 15 || type == 130) {
             packet.setPage(1, 1);
         }
@@ -356,7 +378,7 @@ public class PusSimulator extends AbstractSimulator {
         if (housekeepingPeriodMillis < 1 || eventPeriodMillis < 1) {
             throw new IllegalArgumentException("PUS telemetry periods must be positive");
         }
-        int dataOffset = 13 + timeEncoding.getEncodedLength() + packetConfig.spareBytes();
+        int dataOffset = 13 + timeEncoding.getEncodedLength() + packetConfig.tmSpareBytes();
         if (telemetry.sourceDataOffset() != dataOffset) {
             throw new IllegalArgumentException("The PUS MDB puts source data at byte " + telemetry.sourceDataOffset()
                     + ", but the simulator packet profile uses byte " + dataOffset);
@@ -366,7 +388,7 @@ public class PusSimulator extends AbstractSimulator {
     }
 
     PusTcPacket embeddedTc(byte[] packet) {
-        return new PusTcPacket(packet, packetConfig.spareBytes(), packetConfig.embeddedTcCrc());
+        return new PusTcPacket(packet, packetConfig.tcSpareBytes(), packetConfig.embeddedTcCrc());
     }
 
     protected PusTmPacket ack(PusTcPacket commandPacket, int subtype) {

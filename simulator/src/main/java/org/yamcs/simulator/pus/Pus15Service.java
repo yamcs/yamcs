@@ -28,6 +28,12 @@ import org.yamcs.utils.BitBuffer;
  * packet-selection application and source data are packed 11-bit values.
  *
  * <p>
+ * <b>Packet store identifiers:</b> every store ID in the TCs and reports has the type and size of
+ * {@link PusPacketStoreIds} (one-byte numbers by default, text or an N-bit number when configured) and is read and
+ * written at bit level, so a store ID that is not a whole number of bytes shifts the fields after it. Stores live in
+ * memory only, keyed by that ID; there is no persisted store content. No store exists at start: TC[15,20] creates
+ * them, and with a configured list of stores only those can be created.
+ * <p>
  * <b>Storage filtering default:</b> an empty application-process storage-control configuration
  * blocks all reports, as required by ECSS-E-ST-70-41C. A storage-enabled packet store therefore
  * remains empty until configured with TC[15,3].
@@ -64,15 +70,18 @@ public class Pus15Service extends AbstractPusService {
 
     private final PusTimeEncoding storageTime;
     private final long sizeUnitBytes;
+    private final PusPacketStoreIds storeIds;
     private ScheduledFuture<?> retrievalTask;
     private int retrievalTicks;
 
-    private final Map<Integer, PacketStore> stores = new LinkedHashMap<>();
+    // keyed by the store ID as an unsigned integer, see PusPacketStoreIds
+    private final Map<Long, PacketStore> stores = new LinkedHashMap<>();
 
     Pus15Service(PusSimulator pusSimulator) {
         super(pusSimulator, 15);
         storageTime = pusSimulator.storageTimeEncoding;
         sizeUnitBytes = pusSimulator.packetConfig.packetStoreSizeUnitBytes();
+        storeIds = pusSimulator.packetStoreIds;
     }
 
     @Override
@@ -200,7 +209,7 @@ public class Pus15Service extends AbstractPusService {
     private void addApplicationReportTypes(PusTcPacket tc) {
         ack_start(tc);
         BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
-        PacketStore store = resolveStore(tc, PusPackedFields.readUnsigned(bits, 8));
+        PacketStore store = resolveStore(tc, storeIds.read(bits));
         if (store == null) {
             return;
         }
@@ -214,7 +223,7 @@ public class Pus15Service extends AbstractPusService {
                 continue;
             }
             if (selection != null && selection.services.isEmpty()) {
-                log.warn("ST15: APID {} already allows all service types in store {}", apid, store.storeId);
+                log.warn("ST15: APID {} already allows all service types in store {}", apid, describe(store));
                 nack_completion(tc, COMPL_ERR_WILDCARD_CONFLICT);
                 return;
             }
@@ -232,7 +241,7 @@ public class Pus15Service extends AbstractPusService {
                 }
                 if (subtypes != null && subtypes.isEmpty()) {
                     log.warn("ST15: APID {} service {} already allows all subtypes in store {}",
-                            apid, service, store.storeId);
+                            apid, service, describe(store));
                     nack_completion(tc, COMPL_ERR_WILDCARD_CONFLICT);
                     return;
                 }
@@ -251,7 +260,7 @@ public class Pus15Service extends AbstractPusService {
     private void deleteApplicationReportTypes(PusTcPacket tc) {
         ack_start(tc);
         BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
-        PacketStore store = resolveStore(tc, PusPackedFields.readUnsigned(bits, 8));
+        PacketStore store = resolveStore(tc, storeIds.read(bits));
         if (store == null) {
             return;
         }
@@ -266,7 +275,7 @@ public class Pus15Service extends AbstractPusService {
             int n2 = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
             AppProcessSelection selection = store.appProcessConfig.get(apid);
             if (selection == null) {
-                log.warn("ST15: APID {} not in application configuration for store {}", apid, store.storeId);
+                log.warn("ST15: APID {} not in application configuration for store {}", apid, describe(store));
                 nack_completion(tc, COMPL_ERR_APID_NOT_IN_CONFIG);
                 return;
             }
@@ -284,7 +293,7 @@ public class Pus15Service extends AbstractPusService {
                 Set<Integer> subtypes = selection.services.get(service);
                 if (subtypes == null) {
                     log.warn("ST15: service {} not configured for APID {} in store {}",
-                            service, apid, store.storeId);
+                            service, apid, describe(store));
                     nack_completion(tc, COMPL_ERR_SERVICE_NOT_IN_CONFIG);
                     return;
                 }
@@ -300,7 +309,7 @@ public class Pus15Service extends AbstractPusService {
                     int subtype = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
                     if (!subtypes.remove(subtype)) {
                         log.warn("ST15: subtype {} not configured for APID {} service {} in store {}",
-                                subtype, apid, service, store.storeId);
+                                subtype, apid, service, describe(store));
                         nack_completion(tc, COMPL_ERR_IDENTIFIER_NOT_IN_CONFIG);
                         return;
                     }
@@ -318,12 +327,11 @@ public class Pus15Service extends AbstractPusService {
 
     private void reportApplicationConfig(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        PacketStore store = resolveStore(tc, bb.get() & 0xFF);
+        PacketStore store = resolveStore(tc, storeIds.read(PusPackedFields.readBuffer(payload(tc))));
         if (store == null) {
             return;
         }
-        int maxRowBits = pusSimulator.maxTmDataSize() * 8 - 16;
+        int maxRowBits = pusSimulator.maxTmDataSize() * 8 - packedReportHeaderBits();
         List<ReportRow> rows = new ArrayList<>();
         for (var app : store.appProcessConfig.entrySet()) {
             int apid = app.getKey();
@@ -375,12 +383,17 @@ public class Pus15Service extends AbstractPusService {
     private record ReportRow(int apid, int bits, Consumer<BitBuffer> encode) {
     }
 
-    private void sendPackedReport(PusTcPacket tc, int subtype, int storeId, List<ReportRow> rows) {
+    /** Store ID and N1 count that start every page of TM[15,6/36/38/40]. */
+    private int packedReportHeaderBits() {
+        return storeIds.bits() + PusPackedFields.OCTET_BITS;
+    }
+
+    private void sendPackedReport(PusTcPacket tc, int subtype, long storeId, List<ReportRow> rows) {
         List<PusTmPacket> pages = new ArrayList<>();
         int maxBits = pusSimulator.maxTmDataSize() * 8;
         int start = 0;
         do {
-            int size = 16;
+            int size = packedReportHeaderBits();
             int end = start;
             int previousApid = -1;
             while (end < rows.size() && end - start < 255 && size + rows.get(end).bits() <= maxBits
@@ -394,7 +407,7 @@ public class Pus15Service extends AbstractPusService {
             }
             PusTmPacket packet = newPacket(subtype, PusPackedFields.bytesForBits(size));
             BitBuffer out = PusPackedFields.bitBuffer(packet.getUserDataBuffer());
-            out.putBits(storeId, 8);
+            storeIds.write(out, storeId);
             out.putBits(end - start, 8);
             for (var row : rows.subList(start, end)) {
                 row.encode().accept(out);
@@ -423,7 +436,7 @@ public class Pus15Service extends AbstractPusService {
         }
         ack_start(tc);
         BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
-        PacketStore store = resolveStore(tc, PusPackedFields.readUnsigned(bits, 8));
+        PacketStore store = resolveStore(tc, storeIds.read(bits));
         if (store == null) {
             return;
         }
@@ -439,7 +452,7 @@ public class Pus15Service extends AbstractPusService {
             Set<Integer> identifiers = config.get(apid);
             if (identifiers != null && identifiers.isEmpty()) {
                 log.warn("ST15: {} configuration for APID {} already has wildcard semantics in store {}",
-                        kind, apid, store.storeId);
+                        kind, apid, describe(store));
                 nack_completion(tc, COMPL_ERR_WILDCARD_CONFLICT);
                 return;
             }
@@ -461,7 +474,7 @@ public class Pus15Service extends AbstractPusService {
         }
         ack_start(tc);
         BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
-        PacketStore store = resolveStore(tc, PusPackedFields.readUnsigned(bits, 8));
+        PacketStore store = resolveStore(tc, storeIds.read(bits));
         if (store == null) {
             return;
         }
@@ -477,7 +490,7 @@ public class Pus15Service extends AbstractPusService {
             int n2 = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
             Set<Integer> identifiers = config.get(apid);
             if (identifiers == null) {
-                log.warn("ST15: APID {} not in {} configuration for store {}", apid, kind, store.storeId);
+                log.warn("ST15: APID {} not in {} configuration for store {}", apid, kind, describe(store));
                 nack_completion(tc, COMPL_ERR_APID_NOT_IN_CONFIG);
                 return;
             }
@@ -493,7 +506,7 @@ public class Pus15Service extends AbstractPusService {
                 int identifier = PusPackedFields.readUnsigned(bits, identifierBits(kind));
                 if (!identifiers.remove(identifier)) {
                     log.warn("ST15: identifier {} not in {} configuration for APID {} store {}",
-                            identifier, kind, apid, store.storeId);
+                            identifier, kind, apid, describe(store));
                     nack_completion(tc, COMPL_ERR_IDENTIFIER_NOT_IN_CONFIG);
                     return;
                 }
@@ -511,8 +524,7 @@ public class Pus15Service extends AbstractPusService {
             return;
         }
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        PacketStore store = resolveStore(tc, bb.get() & 0xFF);
+        PacketStore store = resolveStore(tc, storeIds.read(PusPackedFields.readBuffer(payload(tc))));
         if (store == null) {
             return;
         }
@@ -541,13 +553,42 @@ public class Pus15Service extends AbstractPusService {
         nack_completion(tc, COMPL_ERR_REPORT_TOO_LARGE);
     }
 
-    private PacketStore resolveStore(PusTcPacket tc, int storeId) {
+    /**
+     * The store a TC names, or {@code null} after a NACK completion with {@link #COMPL_ERR_STORE_NOT_FOUND}: the
+     * rejection of every TC[15,x] naming a store that does not exist.
+     */
+    private PacketStore resolveStore(PusTcPacket tc, long storeId) {
         PacketStore store = stores.get(storeId);
         if (store == null) {
-            log.warn("ST15: store id={} not found", storeId);
+            log.warn("ST15: store {} not found", storeIds.describe(storeId));
             nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
         }
         return store;
+    }
+
+    private String describe(PacketStore store) {
+        return storeIds.describe(store.storeId);
+    }
+
+    /**
+     * Reads a storage time. It follows a store ID or a packed field, so it need not start on a byte boundary.
+     */
+    private long readStorageTime(BitBuffer bits) {
+        byte[] encoded = new byte[storageTime.getEncodedLength()];
+        for (int i = 0; i < encoded.length; i++) {
+            encoded[i] = (byte) bits.getBits(PusPackedFields.OCTET_BITS);
+        }
+        return storageTime.read(ByteBuffer.wrap(encoded)).millis();
+    }
+
+    private void writeStorageTime(BitBuffer bits, long millis) {
+        ByteBuffer encoded = ByteBuffer.allocate(storageTime.getEncodedLength());
+        storageTime.encode(new PusTime(millis), encoded);
+        PusPackedFields.putBytes(bits, encoded.array());
+    }
+
+    private int storageTimeBits() {
+        return storageTime.getEncodedLength() * PusPackedFields.OCTET_BITS;
     }
 
     private static Map<Integer, Set<Integer>> identifierConfig(PacketStore store, ConfigKind kind) {
@@ -568,7 +609,7 @@ public class Pus15Service extends AbstractPusService {
 
     private void setStorageEnabled(PusTcPacket tc, boolean enabled) {
         ack_start(tc);
-        List<PacketStore> targets = resolveTargets(tc, payload(tc), false);
+        List<PacketStore> targets = resolveTargets(tc, PusPackedFields.readBuffer(payload(tc)), false);
         if (targets == null) {
             return;
         }
@@ -583,27 +624,25 @@ public class Pus15Service extends AbstractPusService {
 
     private void startBtr(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        int n = bb.get() & 0xFF;
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        int n = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
         List<PacketStore> targets = new ArrayList<>(n);
         List<long[]> windows = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
-            int id = bb.get() & 0xFF;
-            int priority = bb.get() & 0xFF;
-            long start = storageTime.read(bb).millis();
-            long end = storageTime.read(bb).millis();
+            long id = storeIds.read(bits);
+            int priority = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
+            long start = readStorageTime(bits);
+            long end = readStorageTime(bits);
             if (start > end) {
                 nack_completion(tc, COMPL_ERR_INVALID_DATA);
                 return;
             }
-            PacketStore s = stores.get(id);
+            PacketStore s = resolveStore(tc, id);
             if (s == null) {
-                log.warn("ST15: store id={} not found", id);
-                nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
                 return;
             }
             if (s.btrEnabled) {
-                log.warn("ST15: store id={} already has an active BTR", id);
+                log.warn("ST15: store {} already has an active BTR", describe(s));
                 nack_completion(tc, COMPL_ERR_BTR_ALREADY_ACTIVE);
                 return;
             }
@@ -620,8 +659,8 @@ public class Pus15Service extends AbstractPusService {
                     toSend.add(p);
                 }
             }
-            log.info("ST15: starting BTR on store id={}, {} packet(s) in window [{},{}]",
-                    s.storeId, toSend.size(), w[0], w[1]);
+            log.info("ST15: starting BTR on store {}, {} packet(s) in window [{},{}]",
+                    describe(s), toSend.size(), w[0], w[1]);
             s.btrPriority = (int) w[2];
             s.btrPackets.clear();
             s.btrPackets.addAll(toSend);
@@ -683,11 +722,15 @@ public class Pus15Service extends AbstractPusService {
         return null;
     }
 
-    boolean hasStore(int storeId) {
+    /**
+     * Managed retrieval for the ST[130] packet-store dump slots, by store ID. The store a slot ID names is given by
+     * {@link PusPacketStoreIds#storeForDumpSlot}.
+     */
+    boolean hasStore(long storeId) {
         return stores.containsKey(storeId);
     }
 
-    boolean beginManagedRetrieval(int storeId, Object owner) {
+    boolean beginManagedRetrieval(long storeId, Object owner) {
         PacketStore store = stores.get(storeId);
         if (store == null || store.openRetrievalInProgress) {
             return false;
@@ -698,12 +741,12 @@ public class Pus15Service extends AbstractPusService {
         return true;
     }
 
-    boolean managedRetrievalPending(int storeId, Object owner) {
+    boolean managedRetrievalPending(long storeId, Object owner) {
         PacketStore store = stores.get(storeId);
         return store != null && store.openRetrievalOwner == owner && nextOpenPacket(store) != null;
     }
 
-    void endManagedRetrieval(int storeId, Object owner) {
+    void endManagedRetrieval(long storeId, Object owner) {
         PacketStore store = stores.get(storeId);
         if (store != null && store.openRetrievalOwner == owner) {
             stopOpenRetrieval(store);
@@ -712,7 +755,7 @@ public class Pus15Service extends AbstractPusService {
 
     private void abortBtr(PusTcPacket tc) {
         ack_start(tc);
-        List<PacketStore> targets = resolveTargets(tc, payload(tc), false);
+        List<PacketStore> targets = resolveTargets(tc, PusPackedFields.readBuffer(payload(tc)), false);
         if (targets == null) {
             return;
         }
@@ -727,15 +770,15 @@ public class Pus15Service extends AbstractPusService {
 
     private void deleteContent(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        long timeLimit = storageTime.read(bb).millis();
-        List<PacketStore> targets = resolveTargets(tc, bb, false);
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        long timeLimit = readStorageTime(bits);
+        List<PacketStore> targets = resolveTargets(tc, bits, false);
         if (targets == null) {
             return;
         }
         for (PacketStore s : targets) {
             if (s.openRetrievalInProgress || s.btrEnabled) {
-                log.warn("ST15: store id={} has active retrieval, rejecting content delete", s.storeId);
+                log.warn("ST15: store {} has active retrieval, rejecting content delete", describe(s));
                 nack_completion(tc, COMPL_ERR_ACTIVE_RETRIEVAL);
                 return;
             }
@@ -757,7 +800,7 @@ public class Pus15Service extends AbstractPusService {
 
     private void reportSummary(PusTcPacket tc) {
         ack_start(tc);
-        List<PacketStore> targets = resolveTargets(tc, payload(tc), false);
+        List<PacketStore> targets = resolveTargets(tc, PusPackedFields.readBuffer(payload(tc)), false);
         if (targets == null) {
             return;
         }
@@ -766,8 +809,9 @@ public class Pus15Service extends AbstractPusService {
     }
 
     private void sendSummaryReport(List<PacketStore> targets) {
-        int entrySize = 3 + 3 * storageTime.getEncodedLength();
-        sendStoreReport(13, targets, entrySize, (bb, s) -> {
+        // store_id, oldest, newest and open retrieval start times, two fill percentages
+        int entryBits = storeIds.bits() + 3 * storageTimeBits() + 2 * PusPackedFields.OCTET_BITS;
+        sendStoreReport(13, targets, entryBits, (out, s) -> {
             long oldest = s.packets.stream().mapToLong(p -> p.timestamp).min().orElse(0);
             long newest = s.packets.stream().mapToLong(p -> p.timestamp).max().orElse(0);
             long bytesFromCursor = 0;
@@ -776,25 +820,30 @@ public class Pus15Service extends AbstractPusService {
                     bytesFromCursor += p.raw.length;
                 }
             }
-            bb.put((byte) s.storeId);
-            storageTime.encode(new PusTime(oldest), bb);
-            storageTime.encode(new PusTime(newest), bb);
-            storageTime.encode(new PusTime(s.openRetrievalStartTime), bb);
-            bb.put((byte) fillPct(s.usedBytes, s.sizeBytes));
-            bb.put((byte) fillPct(bytesFromCursor, s.sizeBytes));
+            storeIds.write(out, s.storeId);
+            writeStorageTime(out, oldest);
+            writeStorageTime(out, newest);
+            writeStorageTime(out, s.openRetrievalStartTime);
+            out.putBits(fillPct(s.usedBytes, s.sizeBytes), PusPackedFields.OCTET_BITS);
+            out.putBits(fillPct(bytesFromCursor, s.sizeBytes), PusPackedFields.OCTET_BITS);
         });
     }
 
-    private void sendStoreReport(int subtype, List<PacketStore> stores, int entrySize,
-            BiConsumer<ByteBuffer, PacketStore> encode) {
-        int maxEntries = Math.max(1, Math.min(255, (pusSimulator.maxTmDataSize() - 1) / entrySize));
+    /**
+     * Sends N(8 bits) followed by N entries of {@code entryBits} each, packed, in as many pages as needed.
+     */
+    private void sendStoreReport(int subtype, List<PacketStore> stores, int entryBits,
+            BiConsumer<BitBuffer, PacketStore> encode) {
+        int maxEntryBits = pusSimulator.maxTmDataSize() * 8 - PusPackedFields.OCTET_BITS;
+        int maxEntries = Math.max(1, Math.min(255, maxEntryBits / entryBits));
         List<PusTmPacket> pages = new ArrayList<>();
         int from = 0;
         do {
             int end = Math.min(from + maxEntries, stores.size());
-            PusTmPacket packet = newPacket(subtype, 1 + (end - from) * entrySize);
-            ByteBuffer out = packet.getUserDataBuffer();
-            out.put((byte) (end - from));
+            long bits = PusPackedFields.OCTET_BITS + (long) (end - from) * entryBits;
+            PusTmPacket packet = newPacket(subtype, PusPackedFields.bytesForBits(bits));
+            BitBuffer out = PusPackedFields.bitBuffer(packet.getUserDataBuffer());
+            out.putBits(end - from, PusPackedFields.OCTET_BITS);
             for (var store : stores.subList(from, end)) {
                 encode.accept(out, store);
             }
@@ -812,9 +861,9 @@ public class Pus15Service extends AbstractPusService {
 
     private void changeOpenRetrievalStartTime(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        long startTime = storageTime.read(bb).millis();
-        List<PacketStore> targets = resolveTargets(tc, bb, true);
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        long startTime = readStorageTime(bits);
+        List<PacketStore> targets = resolveTargets(tc, bits, true);
         if (targets == null) {
             return;
         }
@@ -828,8 +877,8 @@ public class Pus15Service extends AbstractPusService {
 
     private void resumeOpenRetrieval(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        int count = bb.get() & 0xFF;
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        int count = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
         List<PacketStore> targets = new ArrayList<>();
         List<Integer> priorities = new ArrayList<>();
         if (count == 0) {
@@ -839,12 +888,12 @@ public class Pus15Service extends AbstractPusService {
             }
         } else {
             for (int i = 0; i < count; i++) {
-                PacketStore store = resolveStore(tc, bb.get() & 0xFF);
+                PacketStore store = resolveStore(tc, storeIds.read(bits));
                 if (store == null) {
                     return;
                 }
                 targets.add(store);
-                priorities.add(bb.get() & 0xFF);
+                priorities.add(PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS));
             }
         }
         for (int i = 0; i < targets.size(); i++) {
@@ -861,7 +910,7 @@ public class Pus15Service extends AbstractPusService {
 
     private void suspendOpenRetrieval(PusTcPacket tc) {
         ack_start(tc);
-        List<PacketStore> targets = resolveTargets(tc, payload(tc), false);
+        List<PacketStore> targets = resolveTargets(tc, PusPackedFields.readBuffer(payload(tc)), false);
         if (targets == null) {
             return;
         }
@@ -885,12 +934,13 @@ public class Pus15Service extends AbstractPusService {
     }
 
     private void sendStatusReport(List<PacketStore> targets) {
-        // N(1) + N x { store_id(1), storage_status(1), open_retrieval_status(1), btr_status(1) }
-        sendStoreReport(19, targets, 4, (bb, s) -> {
-            bb.put((byte) s.storeId);
-            bb.put((byte) (s.storageEnabled ? 1 : 0));
-            bb.put((byte) (s.openRetrievalInProgress ? 1 : 0));
-            bb.put((byte) (s.btrEnabled ? 1 : 0));
+        // N(1) + N x { store_id, storage_status(1), open_retrieval_status(1), btr_status(1) }
+        int entryBits = storeIds.bits() + 3 * PusPackedFields.OCTET_BITS;
+        sendStoreReport(19, targets, entryBits, (out, s) -> {
+            storeIds.write(out, s.storeId);
+            out.putBits(s.storageEnabled ? 1 : 0, PusPackedFields.OCTET_BITS);
+            out.putBits(s.openRetrievalInProgress ? 1 : 0, PusPackedFields.OCTET_BITS);
+            out.putBits(s.btrEnabled ? 1 : 0, PusPackedFields.OCTET_BITS);
         });
     }
 
@@ -898,16 +948,22 @@ public class Pus15Service extends AbstractPusService {
 
     private void createStores(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        int n = bb.get() & 0xFF;
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        int n = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
         List<PacketStore> pending = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
-            int id = bb.get() & 0xFF;
-            long size = (bb.get() & 0xFF) * sizeUnitBytes;
-            int type = bb.get() & 0xFF;
-            int vc = bb.get() & 0xFF;
+            long id = storeIds.read(bits);
+            long size = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS) * sizeUnitBytes;
+            int type = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
+            int vc = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
+            // With configured stores, the ID is an enumeration of them on the ground: any other ID names no store.
+            if (!storeIds.isMissionStore(id)) {
+                log.warn("ST15: store {} is not one of the configured packet stores", storeIds.describe(id));
+                nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
+                return;
+            }
             if (stores.containsKey(id) || pending.stream().anyMatch(s -> s.storeId == id)) {
-                log.warn("ST15: store id={} already exists", id);
+                log.warn("ST15: store {} already exists", storeIds.describe(id));
                 nack_completion(tc, COMPL_ERR_STORE_ALREADY_EXISTS);
                 return;
             }
@@ -933,10 +989,10 @@ public class Pus15Service extends AbstractPusService {
 
     private void deleteStores(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        int n = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
         List<PacketStore> targets;
-        if ((bb.get(bb.position()) & 0xFF) == 0) {
-            bb.get();
+        if (n == 0) {
             targets = new ArrayList<>();
             for (PacketStore s : stores.values()) {
                 if (!s.isActive()) {
@@ -944,18 +1000,14 @@ public class Pus15Service extends AbstractPusService {
                 }
             }
         } else {
-            int n = bb.get() & 0xFF;
             targets = new ArrayList<>(n);
             for (int i = 0; i < n; i++) {
-                int id = bb.get() & 0xFF;
-                PacketStore s = stores.get(id);
+                PacketStore s = resolveStore(tc, storeIds.read(bits));
                 if (s == null) {
-                    log.warn("ST15: store id={} not found", id);
-                    nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
                     return;
                 }
                 if (s.isActive()) {
-                    log.warn("ST15: store id={} is active, rejecting delete", id);
+                    log.warn("ST15: store {} is active, rejecting delete", describe(s));
                     nack_completion(tc, COMPL_ERR_STORE_ACTIVE);
                     return;
                 }
@@ -979,30 +1031,31 @@ public class Pus15Service extends AbstractPusService {
     }
 
     private void sendConfigReport(List<PacketStore> targets) {
-        // N(1) + N x { store_id(1), size_units(1), store_type(1), vc_id(1) }
-        sendStoreReport(23, targets, 4, (bb, s) -> {
-            bb.put((byte) s.storeId);
-            bb.put((byte) (s.sizeBytes / sizeUnitBytes));
-            bb.put((byte) s.storeType);
-            bb.put((byte) s.vcId);
+        // N(1) + N x { store_id, size_units(1), store_type(1), vc_id(1) }
+        int entryBits = storeIds.bits() + 3 * PusPackedFields.OCTET_BITS;
+        sendStoreReport(23, targets, entryBits, (out, s) -> {
+            storeIds.write(out, s.storeId);
+            out.putBits(s.sizeBytes / sizeUnitBytes, PusPackedFields.OCTET_BITS);
+            out.putBits(s.storeType, PusPackedFields.OCTET_BITS);
+            out.putBits(s.vcId, PusPackedFields.OCTET_BITS);
         });
     }
 
     private void copyPackets(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        int selector = bb.get() & 0xFF;
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        int selector = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
         if (selector > 2) {
             nack_completion(tc, COMPL_ERR_INVALID_DATA);
             return;
         }
-        long from = selector == 2 ? Long.MIN_VALUE : storageTime.read(bb).millis();
-        long to = selector == 1 ? Long.MAX_VALUE : storageTime.read(bb).millis();
-        PacketStore source = resolveStore(tc, bb.get() & 0xFF);
+        long from = selector == 2 ? Long.MIN_VALUE : readStorageTime(bits);
+        long to = selector == 1 ? Long.MAX_VALUE : readStorageTime(bits);
+        PacketStore source = resolveStore(tc, storeIds.read(bits));
         if (source == null) {
             return;
         }
-        PacketStore destination = resolveStore(tc, bb.get() & 0xFF);
+        PacketStore destination = resolveStore(tc, storeIds.read(bits));
         if (destination == null) {
             return;
         }
@@ -1028,7 +1081,7 @@ public class Pus15Service extends AbstractPusService {
 
     private void changeStoreType(PusTcPacket tc, int type) {
         ack_start(tc);
-        PacketStore store = resolveStore(tc, payload(tc).get() & 0xFF);
+        PacketStore store = resolveStore(tc, storeIds.read(PusPackedFields.readBuffer(payload(tc))));
         if (store == null) {
             return;
         }
@@ -1047,7 +1100,7 @@ public class Pus15Service extends AbstractPusService {
     private void updateStructureConfig(PusTcPacket tc, ConfigKind kind, boolean add) {
         ack_start(tc);
         BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
-        PacketStore store = resolveStore(tc, PusPackedFields.readUnsigned(bits, 8));
+        PacketStore store = resolveStore(tc, storeIds.read(bits));
         if (store == null) {
             return;
         }
@@ -1097,7 +1150,7 @@ public class Pus15Service extends AbstractPusService {
 
     private void reportStructureConfig(PusTcPacket tc, ConfigKind kind, int subtype) {
         ack_start(tc);
-        PacketStore store = resolveStore(tc, payload(tc).get() & 0xFF);
+        PacketStore store = resolveStore(tc, storeIds.read(PusPackedFields.readBuffer(payload(tc))));
         if (store == null) {
             return;
         }
@@ -1125,21 +1178,19 @@ public class Pus15Service extends AbstractPusService {
 
     private void resizeStores(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        int n = bb.get() & 0xFF;
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        int n = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
         List<PacketStore> targets = new ArrayList<>(n);
         List<Long> sizes = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
-            int id = bb.get() & 0xFF;
-            long newSize = (bb.get() & 0xFF) * sizeUnitBytes;
-            PacketStore s = stores.get(id);
+            long id = storeIds.read(bits);
+            long newSize = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS) * sizeUnitBytes;
+            PacketStore s = resolveStore(tc, id);
             if (s == null) {
-                log.warn("ST15: store id={} not found", id);
-                nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
                 return;
             }
             if (s.isActive()) {
-                log.warn("ST15: store id={} is active, rejecting resize", id);
+                log.warn("ST15: store {} is active, rejecting resize", describe(s));
                 nack_completion(tc, COMPL_ERR_STORE_ACTIVE);
                 return;
             }
@@ -1160,17 +1211,15 @@ public class Pus15Service extends AbstractPusService {
 
     private void changeVc(PusTcPacket tc) {
         ack_start(tc);
-        ByteBuffer bb = payload(tc);
-        int id = bb.get() & 0xFF;
-        int newVc = bb.get() & 0xFF;
-        PacketStore s = stores.get(id);
+        BitBuffer bits = PusPackedFields.readBuffer(payload(tc));
+        long id = storeIds.read(bits);
+        int newVc = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
+        PacketStore s = resolveStore(tc, id);
         if (s == null) {
-            log.warn("ST15: store id={} not found", id);
-            nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
             return;
         }
         if (s.isActive()) {
-            log.warn("ST15: store id={} is active, rejecting VC change", id);
+            log.warn("ST15: store {} is active, rejecting VC change", describe(s));
             nack_completion(tc, COMPL_ERR_STORE_ACTIVE);
             return;
         }
@@ -1186,27 +1235,23 @@ public class Pus15Service extends AbstractPusService {
      *                         {@link #COMPL_ERR_NOT_SUSPENDED} (used by TC[15,14]).
      * @return the resolved target stores, or {@code null} if a NACK completion was already sent.
      */
-    private List<PacketStore> resolveTargets(PusTcPacket tc, ByteBuffer bb, boolean requireSuspended) {
-        if ((bb.get(bb.position()) & 0xFF) == 0) {
-            bb.get();
+    private List<PacketStore> resolveTargets(PusTcPacket tc, BitBuffer bits, boolean requireSuspended) {
+        int n = PusPackedFields.readUnsigned(bits, PusPackedFields.OCTET_BITS);
+        if (n == 0) {
             List<PacketStore> all = new ArrayList<>(stores.values());
             if (requireSuspended) {
                 all.removeIf(s -> s.openRetrievalInProgress);
             }
             return all;
         }
-        int n = bb.get() & 0xFF;
         List<PacketStore> targets = new ArrayList<>(n);
         for (int i = 0; i < n; i++) {
-            int id = bb.get() & 0xFF;
-            PacketStore s = stores.get(id);
+            PacketStore s = resolveStore(tc, storeIds.read(bits));
             if (s == null) {
-                log.warn("ST15: store id={} not found", id);
-                nack_completion(tc, COMPL_ERR_STORE_NOT_FOUND);
                 return null;
             }
             if (requireSuspended && s.openRetrievalInProgress) {
-                log.warn("ST15: store id={} is not suspended", id);
+                log.warn("ST15: store {} is not suspended", describe(s));
                 nack_completion(tc, COMPL_ERR_NOT_SUSPENDED);
                 return null;
             }
@@ -1246,7 +1291,7 @@ public class Pus15Service extends AbstractPusService {
     }
 
     private static class PacketStore {
-        final int storeId;
+        final long storeId;
         long sizeBytes;
         int storeType;
         int vcId;
@@ -1269,7 +1314,7 @@ public class Pus15Service extends AbstractPusService {
         int btrPriority;
         final Deque<StoredPacket> btrPackets = new ArrayDeque<>();
 
-        PacketStore(int storeId, long sizeBytes, int storeType, int vcId) {
+        PacketStore(long storeId, long sizeBytes, int storeType, int vcId) {
             this.storeId = storeId;
             this.sizeBytes = sizeBytes;
             this.storeType = storeType;

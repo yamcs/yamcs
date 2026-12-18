@@ -27,6 +27,15 @@ services:
       tctm:
         tmPort: 10015
         tcPort: 10025
+      pus:
+        # Same identifier layout as the command postprocessor below and the example MDB: each id is
+        # present only with enabled: true
+        pus11:
+          subScheduleId: {enabled: true, bytes: 1}
+          groupId: {enabled: true, bytes: 1}
+        pus22:
+          subScheduleId: {enabled: true, bytes: 1}
+          groupId: {enabled: true, bytes: 1}
   - class: org.yamcs.cfdp.CfdpService
     name: cfdp0
     args:
@@ -93,18 +102,24 @@ dataLinks:
         tcoService: tco0
         # APID of the on-board scheduler (defaults to the original command's APID if omitted)
         pus11Apid: 1
+        # The sub-schedule and group ids are written into the generated TC[11,4] / TC[22,4], and their
+        # command options offered, only with enabled: true
         pus11:
             subScheduleId:
+                enabled: true
                 bytes: 1
                 default: 0
             groupId:
+                enabled: true
                 bytes: 1
                 default: 0
         pus22:
             subScheduleId:
+                enabled: true
                 bytes: 1
                 default: 1
             groupId:
+                enabled: true
                 bytes: 1
                 default: 1
 

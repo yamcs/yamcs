@@ -8,6 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.yamcs.ConfigurationException;
 import org.yamcs.YConfiguration;
 import org.yamcs.mdb.Mdb;
@@ -26,6 +28,9 @@ import org.yamcs.utils.BitBuffer;
 import org.yamcs.utils.ByteArrayUtils;
 import org.yamcs.utils.TimeEncoding;
 import org.yamcs.xtce.AggregateParameterType;
+import org.yamcs.xtce.ArrayParameterType;
+import org.yamcs.xtce.EnumeratedParameterType;
+import org.yamcs.xtce.IntegerDataEncoding;
 import org.yamcs.xtce.SequenceContainer;
 
 class ReportDecoderTest {
@@ -33,6 +38,15 @@ class ReportDecoderTest {
     private static final long RECEPTION = 2000L;
     private static final int SEQUENCE = 7;
     private static final int DATA_OFFSET = 23;
+    // The fixture's sub-schedule and group ID members of the TM[11,10] and TM[11,13] rows
+    private static final String DETAIL_SUBSCHEDULE_ID = "<Member name=\"subschedule_id\" "
+            + "typeRef=\"scheduled_activity_details__el__subschedule_id\" />";
+    private static final String DETAIL_GROUP_ID = "<Member name=\"group_id\" "
+            + "typeRef=\"scheduled_activity_details__el__group_id\" />";
+    private static final String SUMMARY_SUBSCHEDULE_ID = "<Member name=\"subschedule_id\" "
+            + "typeRef=\"scheduled_activity_summaries__el__subschedule_id\" />";
+    private static final String SUMMARY_GROUP_ID = "<Member name=\"group_id\" "
+            + "typeRef=\"scheduled_activity_summaries__el__group_id\" />";
     private static Mdb mdb;
     private static SequenceContainer root;
     private static ReportDecoder decoder;
@@ -171,6 +185,111 @@ class ReportDecoderTest {
     }
 
     @Test
+    void collectsScheduleReportsWithoutSubScheduleAndGroupIds(@TempDir Path dir) throws Exception {
+        // ECSS-E-ST-70-41C §6.11: without sub-schedules and scheduling groups the TM[11,10] and TM[11,13] rows carry
+        // neither ID, and TM[11,19] and TM[11,27] do not exist.
+        var trimmedMdb = loadFixtureWithout(dir,
+                List.of(DETAIL_SUBSCHEDULE_ID, DETAIL_GROUP_ID, SUMMARY_SUBSCHEDULE_ID, SUMMARY_GROUP_ID),
+                List.of("time_based_subschedule_status_report", "time_based_scheduling_group_status_report"));
+        var trimmedRoot = trimmedMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var trimmed = new ReportDecoder("test", trimmedMdb, trimmedRoot, YConfiguration.emptyConfig());
+        assertEquals(15, trimmed.profiles().size());
+        assertNull(trimmed.profile("11-19"));
+        assertNull(trimmed.profile("11-27"));
+        assertNull(trimmed.expectedFor(11, 18));
+        assertNull(trimmed.expectedFor(11, 26));
+        assertNull(trimmed.decode(packet(11, 19, 1, 1, 1, 32, 3, 8, 1, 8), GENERATION, RECEPTION, SEQUENCE,
+                trimmedRoot));
+
+        var detailPage = trimmed.decode(packet(11, 10, 1, 1, 1, 8, 0, 48,
+                0x1810, 16, 0xc123, 16, 4, 16, 0x20, 8, 15, 8, 22, 8, 0x1234, 16),
+                GENERATION, RECEPTION, SEQUENCE, trimmedRoot);
+        assertNull(detailPage.issue());
+        var detail = detailPage.rows().getFirst();
+        var summaryPage = trimmed.decode(packet(11, 13, 1, 1, 1, 16, 0, 48, 0x1234, 16, 16, 11, 0x123, 14),
+                GENERATION, RECEPTION, SEQUENCE, trimmedRoot);
+        assertNull(summaryPage.issue());
+        var summary = summaryPage.rows().getFirst();
+        for (ReportRow row : List.of(detail, summary)) {
+            assertFalse(hasCell(row, "subschedule_id"));
+            assertFalse(hasCell(row, "group_id"));
+        }
+        var request = detail.getScheduledRequest();
+        assertEquals(0x1234, request.getSourceId());
+        assertEquals(16, request.getApid());
+        assertEquals(0x123, request.getSequenceCount());
+        assertArrayEquals(new byte[] { 0x18, 0x10, (byte) 0xc1, 0x23, 0, 4, 0x20, 15, 22, 0x12, 0x34 },
+                request.getPacket().toByteArray());
+        assertEquals(request.toBuilder().clearPacket().build(), summary.getScheduledRequest());
+
+        // A container named in the configuration is still required.
+        var named = YConfiguration.wrap(Map.of("reportProfiles",
+                Map.of("11-19", Map.of("container", "time_based_subschedule_status_report"))));
+        var error = assertThrows(ConfigurationException.class,
+                () -> new ReportDecoder("test", trimmedMdb, trimmedRoot, named));
+        assertTrue(error.getMessage().contains("time_based_subschedule_status_report"), error.getMessage());
+    }
+
+    @Test
+    void requiresAnOptionalReportThatTheConfigurationAsksFor(@TempDir Path dir) throws Exception {
+        // Any reportProfiles or correlation entry for TM[11,19] or TM[11,27] asks for the report. Without its
+        // container start-up fails, instead of the entry being dropped. Each entry is valid on the full fixture.
+        var trimmedMdb = loadFixtureWithout(dir,
+                List.of(DETAIL_SUBSCHEDULE_ID, DETAIL_GROUP_ID, SUMMARY_SUBSCHEDULE_ID, SUMMARY_GROUP_ID),
+                List.of("time_based_subschedule_status_report", "time_based_scheduling_group_status_report"));
+        var trimmedRoot = trimmedMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+
+        var pageNumber = YConfiguration.wrap(Map.of("reportProfiles",
+                Map.of("11-19", Map.of("pageNumberParameter", "spare_s11_page_number"))));
+        assertNotNull(new ReportDecoder("test", mdb, root, pageNumber).profile("11-19"));
+        var error = assertThrows(ConfigurationException.class,
+                () -> new ReportDecoder("test", trimmedMdb, trimmedRoot, pageNumber));
+        assertTrue(error.getMessage().contains("/SatelliteReportTest/time_based_subschedule_status_report"),
+                error.getMessage());
+
+        // An entry without keys asks for the report too.
+        var emptyEntry = YConfiguration.wrap(Map.of("reportProfiles", Map.of("11-19", Map.of())));
+        assertNotNull(new ReportDecoder("test", mdb, root, emptyEntry).profile("11-19"));
+        error = assertThrows(ConfigurationException.class,
+                () -> new ReportDecoder("test", trimmedMdb, trimmedRoot, emptyEntry));
+        assertTrue(error.getMessage().contains("/SatelliteReportTest/time_based_subschedule_status_report"),
+                error.getMessage());
+
+        var correlation = YConfiguration.wrap(Map.of("correlation", Map.of("11-27", Map.of(
+                "telemetryParameter", "/SatelliteReportTest/pus_destination_id", "commandArgument", "request_id"))));
+        assertNotNull(new ReportDecoder("test", mdb, root, correlation).profile("11-27"));
+        error = assertThrows(ConfigurationException.class,
+                () -> new ReportDecoder("test", trimmedMdb, trimmedRoot, correlation));
+        assertTrue(error.getMessage().contains("/SatelliteReportTest/time_based_scheduling_group_status_report"),
+                error.getMessage());
+    }
+
+    @Test
+    void collectsScheduleReportsWithSubSchedulesButNoGroups(@TempDir Path dir) throws Exception {
+        var trimmedMdb = loadFixtureWithout(dir, List.of(DETAIL_GROUP_ID, SUMMARY_GROUP_ID),
+                List.of("time_based_scheduling_group_status_report"));
+        var trimmedRoot = trimmedMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var trimmed = new ReportDecoder("test", trimmedMdb, trimmedRoot, YConfiguration.emptyConfig());
+        assertEquals(16, trimmed.profiles().size());
+        assertNotNull(trimmed.profile("11-19"));
+        assertNull(trimmed.profile("11-27"));
+
+        var detailPage = trimmed.decode(packet(11, 10, 1, 1, 1, 8, 2, 8, 0, 48,
+                0x1810, 16, 0xc123, 16, 4, 16, 0x20, 8, 15, 8, 22, 8, 0x1234, 16),
+                GENERATION, RECEPTION, SEQUENCE, trimmedRoot);
+        assertNull(detailPage.issue());
+        var detail = detailPage.rows().getFirst();
+        assertEquals(2, cell(detail, "subschedule_id").getValue().getUint32Value());
+        assertFalse(hasCell(detail, "group_id"));
+        assertEquals(0x1234, detail.getScheduledRequest().getSourceId());
+
+        var status = trimmed.decode(packet(11, 19, 1, 1, 1, 32, 3, 8, 1, 8), GENERATION, RECEPTION, SEQUENCE,
+                trimmedRoot);
+        assertNull(status.issue());
+        assertEquals(3, cell(status.rows().getFirst(), "subschedule_id").getValue().getUint32Value());
+    }
+
+    @Test
     void distinguishesEmptyValidPagesFromMissingPayloadAndInvalidPagination() {
         var empty = decode(packet(11, 27, 1, 1, 0, 32));
         assertEquals(1, empty.pageNumber());
@@ -224,6 +343,57 @@ class ReportDecoderTest {
 
 
     @Test
+    void decodesEnumeratedPacketStoreIdsOfAnyWidth() throws Exception {
+        // The ground MDB generator describes a PUS 15 packet store ID as an enumeration of the mission's stores with
+        // an unsigned integer encoding: 64 bits for 8 space-padded ASCII characters, or N bits for a number.
+        var enumMdb = loadFixture();
+        var statusPayload = (AggregateParameterType) enumMdb
+                .getParameter("/SatelliteReportTest/packet_store_status_report_data").getParameterType();
+        var statusRow = (AggregateParameterType) ((ArrayParameterType) statusPayload.getMember("packet_stores")
+                .getType()).getElementType();
+        statusRow.getMember("packet_store_id").setDataType(storeIdType(64, 0x484B444154412020L));
+        var hkPayload = (AggregateParameterType) enumMdb
+                .getParameter("/SatelliteReportTest/housekeeping_report_storage_control_configuration_report_data")
+                .getParameterType();
+        hkPayload.getMember("packet_store_id").setDataType(storeIdType(12, 0xABC));
+        var enumRoot = enumMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var enumDecoder = new ReportDecoder("test", enumMdb, enumRoot, YConfiguration.emptyConfig());
+
+        // TM[15,19]: N = 2, then "HKDATA  " and three statuses, then "XXXXXXXX", which is no store
+        var status = enumDecoder.decode(packet(15, 19, 1, 1, 2, 8,
+                0x484B4441, 32, 0x54412020, 32, 1, 8, 0, 8, 0, 8,
+                0x58585858, 32, 0x58585858, 32, 0, 8, 0, 8, 0, 8), GENERATION, RECEPTION, SEQUENCE, enumRoot);
+        assertNull(status.issue());
+        assertEquals(2, status.rows().size());
+        var known = cell(status.rows().get(0), "packet_store_id").getValue();
+        assertEquals(Value.Type.ENUMERATED, known.getType());
+        assertEquals("Housekeeping", known.getStringValue());
+        assertEquals(0x484B444154412020L, known.getSint64Value());
+        var unknown = cell(status.rows().get(1), "packet_store_id").getValue();
+        assertEquals(0x5858585858585858L, unknown.getSint64Value());
+        assertEquals("UNDEF", unknown.getStringValue());
+
+        // TM[15,36]: a 12-bit store ID shifts the packed fields after it
+        var hk = enumDecoder.decode(packet(15, 36, 1, 1, 0xABC, 12, 1, 8, 16, 11, 1, 8, 25, 8, 7, 8),
+                GENERATION, RECEPTION, SEQUENCE, enumRoot);
+        assertNull(hk.issue());
+        var row = hk.rows().getFirst();
+        assertEquals("Housekeeping", cell(row, "packet_store_id").getValue().getStringValue());
+        var apids = cell(row, "apid_reports").getValue().getArrayValueList();
+        var structure = aggregateMember(apids.getFirst(), "structure_ids").getArrayValue(0);
+        assertEquals(25, aggregateMember(structure, "structure_id").getUint32Value());
+        assertEquals(7, aggregateMember(structure, "subsampling_rate").getUint32Value());
+    }
+
+    /** An enumerated store ID of the given width that names one store, Housekeeping. */
+    private static EnumeratedParameterType storeIdType(int bits, long housekeepingStore) {
+        var encoding = new IntegerDataEncoding.Builder().setSizeInBits(bits)
+                .setEncoding(IntegerDataEncoding.Encoding.UNSIGNED);
+        return new EnumeratedParameterType.Builder().setName("packet_store_id_" + bits).setEncoding(encoding)
+                .addEnumerationValue(housekeepingStore, "Housekeeping").build();
+    }
+
+    @Test
     void validatesCriticalPayloadFieldTypesAtStartup() throws Exception {
         var incompatibleMdb = loadFixture();
         var payload = incompatibleMdb.getParameter("/SatelliteReportTest/pass_state_report");
@@ -236,9 +406,44 @@ class ReportDecoderTest {
     }
 
     private static Mdb loadFixture() throws Exception {
-        var fixture = Path.of(ReportDecoderTest.class.getResource("/xtce/satellite-report-test.xml").toURI());
+        return loadMdb(fixturePath());
+    }
+
+    private static Path fixturePath() throws Exception {
+        return Path.of(ReportDecoderTest.class.getResource("/xtce/satellite-report-test.xml").toURI());
+    }
+
+    private static Mdb loadMdb(Path spec) throws Exception {
         return MdbFactory.createInstance(
-                List.of(YConfiguration.wrap(Map.of("type", "xtce", "spec", fixture.toString()))), false, false);
+                List.of(YConfiguration.wrap(Map.of("type", "xtce", "spec", spec.toString()))), false, false);
+    }
+
+    /** A copy of the fixture without the given lines and without the given report containers. */
+    private static Mdb loadFixtureWithout(Path dir, List<String> lines, List<String> containers) throws Exception {
+        String xml = Files.readString(fixturePath());
+        for (String line : lines) {
+            assertTrue(xml.contains(line), line);
+            xml = xml.replace(line, "");
+        }
+        String closing = "</SequenceContainer>";
+        for (String container : containers) {
+            int start = xml.indexOf("<SequenceContainer name=\"" + container + "\"");
+            assertTrue(start >= 0, container);
+            int end = xml.indexOf(closing, start) + closing.length();
+            xml = xml.substring(0, start) + xml.substring(end);
+        }
+        Path copy = dir.resolve("satellite-report-test.xml");
+        Files.writeString(copy, xml);
+        return loadMdb(copy);
+    }
+
+    private static boolean hasCell(ReportRow row, String name) {
+        for (ReportCell cell : row.getCellsList()) {
+            if (name.equals(cell.getName())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static void assertRow(int service, int subtype, int[] requestSubtypes, String cellName, int... contents) {

@@ -1,14 +1,18 @@
 package org.yamcs.simulator.pus;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 
@@ -49,6 +53,114 @@ public class Pus11ServiceTest {
     @AfterEach
     void teardown() {
         sim.executor.shutdownNow();
+    }
+
+    /** Replaces the service under test by one with the given identifier layout, execution function enabled. */
+    private void useIds(PusScheduleId subScheduleId, PusScheduleId groupId) throws IOException {
+        sim.executor.shutdownNow();
+        File dir = Files.createTempDirectory("pus11test").toFile();
+        dir.deleteOnExit();
+        sim = new TestSim(dir, new Pus11ScheduleConfig(PusTimeEncoding.DEFAULT, subScheduleId, groupId));
+        svc = new Pus11Service(sim);
+        svc.start();
+        svc.executeTc(simpleTc(1, new byte[0]));
+        sim.tm.clear();
+    }
+
+    /** Releases the first queued activity, as the executor does at its release time. */
+    private void releaseFirst() {
+        svc.runSchedule(svc.commands.peek().releaseTime);
+    }
+
+    // ECSS-E-ST-70-41C §6.11: without sub-schedule and group support, TC[11,4] has neither identifier
+    @Test
+    void idsDisabledLeavesThemOutOfRequestsAndReports() throws Exception {
+        useIds(PusScheduleId.ABSENT, PusScheduleId.ABSENT);
+        byte[] time = releaseInMillis(3_600_000);
+        svc.executeTc(insertTc(null, null, time));
+        assertNull(lastAck(NACK_START));
+        assertNotNull(lastAck(ACK_COMPLETION));
+        assertEquals(1, svc.commands.size());
+
+        // TM[11,10]: N, then per activity only the release time and the request
+        sim.tm.clear();
+        svc.executeTc(simpleTc(16, new byte[0]));
+        byte[] report = findTm(10);
+        byte[] embedded = svc.commands.peek().tc.getBytes();
+        ByteBuffer releaseTime = ByteBuffer.allocate(time.length);
+        svc.commands.peek().releaseTime.encode(releaseTime, sim.timeEncoding);
+        int off = PusTmPacket.DATA_OFFSET;
+        assertEquals(1, u8(report, off));
+        assertArrayEquals(releaseTime.array(), Arrays.copyOfRange(report, off + 1, off + 1 + time.length));
+        assertArrayEquals(embedded, Arrays.copyOfRange(report, off + 1 + time.length,
+                off + 1 + time.length + embedded.length));
+        assertEquals(off + 1 + time.length + embedded.length + 2, report.length);
+
+        // TM[11,13]: 16 bit count, then per activity the release time and the packed request id
+        sim.tm.clear();
+        svc.executeTc(simpleTc(17, new byte[0]));
+        long entryBits = time.length * 8 + 16 + PusPackedFields.APID_BITS + PusPackedFields.SEQCOUNT_BITS;
+        assertEquals(off + PusPackedFields.bytesForBits(16 + entryBits) + 2, findTm(13).length);
+
+        // a filter has no sub-schedule or group list: TC[11,6] "select all" is the window type alone
+        svc.executeTc(simpleTc(6, new byte[] { 0 }));
+        assertTrue(svc.commands.isEmpty());
+    }
+
+    @Test
+    void idsDisabledReleasesWithoutSubscheduleOrGroup() throws Exception {
+        useIds(PusScheduleId.ABSENT, PusScheduleId.ABSENT);
+        svc.executeTc(insertTc(null, null, releaseInMillis(3_600_000)));
+        releaseFirst();
+        assertEquals(1, sim.released.size());
+        assertEquals(17, sim.released.get(0).getType());
+    }
+
+    @Test
+    void idsDisabledRejectsTheirManagementRequests() throws Exception {
+        useIds(PusScheduleId.ABSENT, PusScheduleId.ABSENT);
+        for (int subtype : new int[] { 18, 20, 21, 22, 23, 24, 25, 26 }) {
+            sim.tm.clear();
+            svc.executeTc(simpleTc(subtype, new byte[] { 1, 1, 1 }));
+            assertEquals(AbstractPusService.START_ERR_INVALID_PUS_SUBTYPE, ackCode(lastAck(NACK_START)),
+                    "subtype " + subtype);
+        }
+    }
+
+    @Test
+    void subScheduleDisabledGroupEnabled() throws Exception {
+        useIds(PusScheduleId.ABSENT, PusScheduleId.ONE_BYTE);
+        svc.executeTc(createGroupsTc(new int[] { 2 }, new int[] { 1 }));
+        // N, group id, release time, request
+        svc.executeTc(insertTc(null, 2, releaseInMillis(3_600_000)));
+        assertNull(lastAck(NACK_START));
+        assertEquals(2, svc.commands.peek().group);
+
+        svc.executeTc(simpleTc(20, new byte[] { 1, 1 }));
+        assertEquals(AbstractPusService.START_ERR_INVALID_PUS_SUBTYPE, ackCode(lastAck(NACK_START)));
+
+        releaseFirst();
+        assertEquals(1, sim.released.size());
+    }
+
+    @Test
+    void groupDisabledSubScheduleEnabled() throws Exception {
+        useIds(PusScheduleId.ONE_BYTE, PusScheduleId.ABSENT);
+        // sub-schedule id, N, release time, request
+        svc.executeTc(insertTc(1, null, releaseInMillis(3_600_000)));
+        assertNull(lastAck(NACK_START));
+        assertEquals(1, svc.commands.peek().subschedule);
+
+        svc.executeTc(createGroupsTc(new int[] { 2 }, new int[] { 1 }));
+        assertEquals(AbstractPusService.START_ERR_INVALID_PUS_SUBTYPE, ackCode(lastAck(NACK_START)));
+
+        // the sub-schedule still gates the release
+        releaseFirst();
+        assertTrue(sim.released.isEmpty());
+        svc.executeTc(insertTc(1, null, releaseInMillis(3_600_000)));
+        svc.executeTc(simpleTc(20, new byte[] { 1, 1 }));
+        releaseFirst();
+        assertEquals(1, sim.released.size());
     }
 
     @Test
@@ -150,17 +262,33 @@ public class Pus11ServiceTest {
         return p;
     }
 
-    private PusTcPacket insertTc(int subschedule, int group, byte[] encodedTime) {
+    /** TC[11,4] with one activity; a null identifier is left out of the request. */
+    private PusTcPacket insertTc(Integer subschedule, Integer group, byte[] encodedTime) {
         PusTcPacket inner = new PusTcPacket(1, 1, 0, 17, 1);
         inner.fillChecksum();
-        byte[] embedded = inner.getBytes();
-        ByteBuffer ud = ByteBuffer.allocate(2 + 1 + encodedTime.length + embedded.length);
-        ud.put((byte) subschedule);
-        ud.put((byte) 1); // N
-        ud.put((byte) group);
-        ud.put(encodedTime);
-        ud.put(embedded);
-        return simpleTc(4, ud.array());
+        var ud = new ByteArrayOutputStream();
+        if (subschedule != null) {
+            ud.write(subschedule);
+        }
+        ud.write(1); // N
+        if (group != null) {
+            ud.write(group);
+        }
+        ud.writeBytes(encodedTime);
+        ud.writeBytes(inner.getBytes());
+        return simpleTc(4, ud.toByteArray());
+    }
+
+    /** last TM[11,subtype] */
+    private byte[] findTm(int subtype) {
+        byte[] found = null;
+        for (byte[] p : sim.tm) {
+            if (u8(p, 7) == 11 && u8(p, 8) == subtype) {
+                found = p;
+            }
+        }
+        assertNotNull(found, "TM[11," + subtype + "]");
+        return found;
     }
 
     private PusTcPacket createGroupsTc(int[] ids, int[] statuses) {
@@ -207,6 +335,11 @@ public class Pus11ServiceTest {
 
         TestSim(File dir) {
             super(dir);
+            executor = new ScheduledThreadPoolExecutor(1);
+        }
+
+        TestSim(File dir, Pus11ScheduleConfig scheduleConfig) {
+            super(dir, PusTimeEncoding.DEFAULT, PusTimeEncoding.STORAGE, PusPacketConfig.DEFAULT, scheduleConfig);
             executor = new ScheduledThreadPoolExecutor(1);
         }
 

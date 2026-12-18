@@ -57,7 +57,8 @@ ST[11] time based scheduled.
    Issue any command with the `pus11ScheduleAt` option set and it is wrapped into a TC[11,4] insert
    activities request addressed to `pus11Apid`. The `pus11SubScheduleId` and `pus11GroupId` options select the
    sub-schedule and the scheduling group; their defaults and field widths are configured in the `pus11` block of
-   the command post-processor (see `etc/yamcs.pus.yaml`).
+   the command post-processor (see `etc/yamcs.pus.yaml`). Each ID is in the request, and its option offered,
+   only with `enabled: true` in its block; the simulator's `pus.pus11` block uses the same switches.
  - Most TC/TM supported in the simulator, including sub-schedules (TC[11,18..21]) and scheduling
    groups (TC[11,22..26], TM[11,27]).
  - The simulator's time-based schedule execution function starts disabled (as per the standard): send `/PUS11/ENABLE_SCHEDULER` before scheduling commands, otherwise they are dropped at their release time.
@@ -83,7 +84,10 @@ ST[14] real-time forwarding control
 
 ST[15]  on-board storage and retrieval 
 - TODO: to show how LOS recorded packets can be inserted into the Yamcs archive with the correct timestamps.
-- TODO: add support in the simulator
+- Supported by the simulator, see `pus_analysis/pus15.md`. Its packet store ID is a one-byte number, as
+  in `mdb/pus15.xml`; the simulator's `pus.packetStores` block sets another type (space-padded text or an
+  N-bit number), size and list of stores, to match a mission MDB. With a list, an ST[130] packet-store
+  dump slot N names the N-th listed store (slot 1 is the first).
 
 ST[16] (reserved) 
 
@@ -165,7 +169,8 @@ ST[22] position-based scheduling
    (`orbit_number`, `orbit_angle`) instead of a time. Issue any command with the
    `pus22OrbitNumber` and `pus22OrbitAngle` (degrees) options set and it is wrapped into a
    TC[22,4] insert activities request; `pus22SubScheduleId`/`pus22GroupId` select the
-   sub-schedule/group, configured the same way as their `pus11` counterparts.
+   sub-schedule/group, configured the same way as their `pus11` counterparts, `enabled` switch
+   included (simulator side: `pus.pus22`).
  - Sub-schedules, scheduling groups (TC[22,18..21], TC[22,22..26]/TM[22,27]), and `TC[22,28]`
    "set the orbit number" (applies at the next orbit wrap, ECSS 6.22.6.4) are all supported by
    the simulator.

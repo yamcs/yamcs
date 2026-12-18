@@ -95,7 +95,7 @@ public class Pus21Service extends AbstractPusService {
     /** Minimal self-contained TC[17,1] "are you alive" ping, used only to seed the demo file. */
     private byte[] buildPingTc() {
         PusTcPacket ping = new PusTcPacket(pusSimulator.apid, 0, 7, 17, 1,
-                pusSimulator.packetConfig.spareBytes(), pusSimulator.packetConfig.embeddedTcCrc());
+                pusSimulator.packetConfig.tcSpareBytes(), pusSimulator.packetConfig.embeddedTcCrc());
         ping.fillChecksum();
         return ping.getBytes();
     }
