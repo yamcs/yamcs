@@ -23,7 +23,9 @@ import org.yamcs.mdb.Mdb;
 import org.yamcs.mdb.MdbFactory;
 import org.yamcs.protobuf.Yamcs.Value;
 import org.yamcs.protobuf.satellite.ReportCell;
+import org.yamcs.protobuf.satellite.ReportCommand;
 import org.yamcs.protobuf.satellite.ReportRow;
+import org.yamcs.protobuf.satellite.ReportStatus;
 import org.yamcs.utils.BitBuffer;
 import org.yamcs.utils.ByteArrayUtils;
 import org.yamcs.utils.TimeEncoding;
@@ -47,6 +49,16 @@ class ReportDecoderTest {
             + "typeRef=\"scheduled_activity_summaries__el__subschedule_id\" />";
     private static final String SUMMARY_GROUP_ID = "<Member name=\"group_id\" "
             + "typeRef=\"scheduled_activity_summaries__el__group_id\" />";
+    // The containers of the 17 reports
+    private static final List<String> REPORT_CONTAINERS = List.of("time_based_schedule_detail_report",
+            "time_based_schedule_summary_report", "time_based_subschedule_status_report",
+            "time_based_scheduling_group_status_report", "application_process_storage_control_configuration_report",
+            "packet_store_content_summary_report", "packet_store_status_report", "packet_store_configuration_report",
+            "housekeeping_report_storage_control_configuration_report",
+            "diagnostic_report_storage_control_configuration_report",
+            "event_report_blocking_storage_control_configuration_report", "current_tm_node_report", "table_report",
+            "event_overlay_config_report", "event_overlays_status_report", "active_tm_config_report",
+            "pass_state_report");
     private static Mdb mdb;
     private static SequenceContainer root;
     private static ReportDecoder decoder;
@@ -81,7 +93,10 @@ class ReportDecoderTest {
 
         var otherSystem = YConfiguration.wrap(Map.of("spaceSystems", List.of("/elsewhere/node")));
         var error = assertThrows(ConfigurationException.class, () -> new ReportDecoder("test", mdb, root, otherSystem));
-        assertTrue(error.getMessage().contains("/elsewhere/node/"), error.getMessage());
+        assertTrue(error.getMessage().contains("/elsewhere/node"), error.getMessage());
+        var nextToHome = YConfiguration.wrap(Map.of("spaceSystems", List.of(home, "/elsewhere/node")));
+        error = assertThrows(ConfigurationException.class, () -> new ReportDecoder("test", mdb, root, nextToHome));
+        assertTrue(error.getMessage().contains("/elsewhere/node"), error.getMessage());
 
         for (List<String> invalid : List.of(List.<String> of(), List.of(home, home), List.of("relative/name"))) {
             assertThrows(ConfigurationException.class, () -> new ReportDecoder("test", mdb, root,
@@ -290,6 +305,144 @@ class ReportDecoderTest {
     }
 
     @Test
+    void startsWithoutTheReportsAnMdbLeavesOut(@TempDir Path dir) throws Exception {
+        // A node implements only the reports it needs (ECSS-E-ST-70-41C §6.15; ST[130] is a mission service).
+        var trimmedMdb = loadFixtureWithout(dir, List.of(),
+                List.of("packet_store_configuration_report", "current_tm_node_report", "pass_state_report"));
+        var trimmedRoot = trimmedMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var trimmed = new ReportDecoder("test", trimmedMdb, trimmedRoot, YConfiguration.emptyConfig());
+        assertEquals(14, trimmed.profiles().size());
+        for (String type : List.of("15-23", "130-4", "130-22")) {
+            assertNull(trimmed.profile(type), type);
+        }
+        assertNull(trimmed.expectedFor(15, 22));
+        assertNull(trimmed.expectedFor(130, 3));
+        assertNull(trimmed.expectedFor(130, 21));
+        assertNull(trimmed.decode(packet(15, 23, 1, 1, 1, 8, 4, 8, 217, 8, 0, 8, 9, 8),
+                GENERATION, RECEPTION, SEQUENCE, trimmedRoot));
+        var status = trimmed.decode(packet(15, 19, 1, 1, 1, 8, 4, 8, 1, 8, 1, 8, 0, 8),
+                GENERATION, RECEPTION, SEQUENCE, trimmedRoot);
+        assertNull(status.issue());
+        assertEquals(trimmed.profile("15-19"), trimmed.expectedFor(15, 18));
+
+        // A reportProfiles or correlation entry asks for its report, so the container is then required. Each entry
+        // is valid on the full fixture.
+        assertRequiresContainer(trimmedMdb, trimmedRoot, "packet_store_configuration_report",
+                Map.of("reportProfiles", Map.of("15-23", Map.of())));
+        assertRequiresContainer(trimmedMdb, trimmedRoot, "current_tm_node_report",
+                Map.of("reportProfiles", Map.of("130-4", Map.of("payloadParameter", "current_tm_mode_report"))));
+        assertRequiresContainer(trimmedMdb, trimmedRoot, "pass_state_report",
+                Map.of("correlation", Map.of("130-22", Map.of("telemetryParameter",
+                        "/SatelliteReportTest/pus_destination_id", "commandArgument", "request_id"))));
+    }
+
+    @Test
+    void needsAtLeastOneReportInTheConfiguredSpaceSystems(@TempDir Path dir) throws Exception {
+        // A listed space system without reports is logged; the others are collected.
+        String home = root.getSubsystemName();
+        var withRoot = new ReportDecoder("test", mdb, root,
+                YConfiguration.wrap(Map.of("spaceSystems", List.of(home, "/"))));
+        assertEquals(List.of(home, "/"), withRoot.spaceSystems());
+        assertEquals(17, withRoot.profiles().size());
+        assertEquals(home + "/time_based_schedule_detail_report", withRoot.profile("11-10").containerName());
+        // The root space system has no reports, so its requests get none, not the reports of the other space system.
+        assertNull(withRoot.expectedFor(15, 22, "/request"));
+        assertEquals(withRoot.profile("15-23"), withRoot.expectedFor(15, 22, home + "/request"));
+        // Next to an empty child space system: a command outside every configured space system, or without a name,
+        // still gets the only report there is, and a command of the child gets none.
+        String xml = Files.readString(fixturePath());
+        int closing = xml.lastIndexOf("</SpaceSystem>");
+        var nestedMdb = loadCopy(dir, xml.substring(0, closing) + "<SpaceSystem name=\"empty\"/>\n"
+                + xml.substring(closing));
+        var nestedRoot = nestedMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var nested = new ReportDecoder("test", nestedMdb, nestedRoot,
+                YConfiguration.wrap(Map.of("spaceSystems", List.of(home, home + "/empty"))));
+        assertEquals(17, nested.profiles().size());
+        assertEquals(nested.profile("15-23"), nested.expectedFor(15, 22, "/elsewhere/request"));
+        assertEquals(nested.profile("15-23"), nested.expectedFor(15, 22, null));
+        assertEquals(nested.profile("15-23"), nested.expectedFor(15, 22, home + "/request"));
+        assertNull(nested.expectedFor(15, 22, home + "/empty/request"));
+
+        // Without any report the service would collect nothing, which is a configuration mistake.
+        var emptyMdb = loadFixtureWithout(dir, List.of(), REPORT_CONTAINERS);
+        var emptyRoot = emptyMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var error = assertThrows(ConfigurationException.class,
+                () -> new ReportDecoder("test", emptyMdb, emptyRoot, YConfiguration.emptyConfig()));
+        assertTrue(error.getMessage().contains("no report container in [/SatelliteReportTest]"), error.getMessage());
+    }
+
+    @Test
+    void assemblesAnUnpagedReportFromOnePacket(@TempDir Path dir) throws Exception {
+        // The page number and total page count sit in the TM spare field, which the mission defines
+        // (ECSS-E-ST-70-41C §7.4.3.1). Without them a report is one packet. The other ST[15] reports keep theirs.
+        var unpagedMdb = loadFixtureWithoutEntries(dir, "packet_store_configuration_report",
+                List.of("spare_s15_page_number", "spare_s15_total_pages"));
+        var unpagedRoot = unpagedMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+        var unpaged = new ReportDecoder("test", unpagedMdb, unpagedRoot, YConfiguration.emptyConfig());
+        assertEquals(17, unpaged.profiles().size());
+
+        // The spare bytes that held "page 7 of 3" are not read.
+        var page = unpaged.decode(packet(15, 23, 7, 3, 1, 8, 4, 8, 217, 8, 0, 8, 9, 8),
+                GENERATION, RECEPTION, SEQUENCE, unpagedRoot);
+        assertNull(page.issue());
+        assertEquals(1, page.pageNumber());
+        assertEquals(1, page.totalPages());
+        assertEquals(217, cell(page.rows().getFirst(), "packet_store_size").getValue().getUint32Value());
+
+        var attempt = new ReportAssembler.Attempt("15-23", "test", page.profile().containerName(),
+                ReportCommand.newBuilder().setId("request").build(), GENERATION, RECEPTION + 100, null);
+        attempt.accept(assemblerPage(page));
+        var snapshot = attempt.finish(RECEPTION + 200, false);
+        assertEquals(ReportStatus.COMPLETE, snapshot.getStatus());
+        assertEquals(1, snapshot.getExpectedPages());
+        assertEquals(List.of(1), snapshot.getReceivedPagesList());
+        assertEquals(List.of(), snapshot.getIssuesList());
+
+        // A repeated packet changes nothing. A second packet with other rows cannot be placed, so the report is
+        // not complete.
+        attempt.accept(assemblerPage(page));
+        assertEquals(ReportStatus.COMPLETE, attempt.finish(RECEPTION + 200, false).getStatus());
+        var other = unpaged.decode(packet(15, 23, 0, 0, 1, 8, 5, 8, 100, 8, 0, 8, 9, 8),
+                GENERATION, RECEPTION + 1, SEQUENCE + 1, unpagedRoot);
+        assertNull(other.issue());
+        attempt.accept(assemblerPage(other));
+        var conflicted = attempt.finish(RECEPTION + 200, false);
+        assertEquals(ReportStatus.PARTIAL, conflicted.getStatus());
+        assertEquals(List.of("Conflicting payloads for page 1."), conflicted.getIssuesList());
+
+        // A paged report of the same service still reads its page fields.
+        var paged = unpaged.decode(packet(15, 19, 2, 3, 1, 8, 4, 8, 1, 8, 1, 8, 0, 8),
+                GENERATION, RECEPTION, SEQUENCE, unpagedRoot);
+        assertNull(paged.issue());
+        assertEquals(2, paged.pageNumber());
+        assertEquals(3, paged.totalPages());
+
+        // Names given in the configuration must exist in the report.
+        for (String key : List.of("pageNumberParameter", "totalPagesParameter")) {
+            String name = key.startsWith("page") ? "spare_s15_page_number" : "spare_s15_total_pages";
+            var named = YConfiguration.wrap(Map.of("reportProfiles", Map.of("15-23", Map.of(key, name))));
+            assertNotNull(new ReportDecoder("test", mdb, root, named).profile("15-23"));
+            var error = assertThrows(ConfigurationException.class,
+                    () -> new ReportDecoder("test", unpagedMdb, unpagedRoot, named));
+            assertTrue(error.getMessage().contains("not present in the report container"), error.getMessage());
+        }
+    }
+
+    @Test
+    void rejectsHalfAPairOfPageFields(@TempDir Path dir) throws Exception {
+        for (String missing : List.of("spare_s15_page_number", "spare_s15_total_pages")) {
+            var halfMdb = loadFixtureWithoutEntries(dir, "packet_store_configuration_report", List.of(missing));
+            var halfRoot = halfMdb.getSequenceContainer("/SatelliteReportTest/ccsds_space_packet");
+            var error = assertThrows(ConfigurationException.class,
+                    () -> new ReportDecoder("test", halfMdb, halfRoot, YConfiguration.emptyConfig()));
+            String message = error.getMessage();
+            assertTrue(message.contains("/SatelliteReportTest/" + missing + " in "
+                    + "/SatelliteReportTest/packet_store_configuration_report"), message);
+            assertTrue(message.contains("must both be present or both be absent"), message);
+        }
+    }
+
+    @Test
     void distinguishesEmptyValidPagesFromMissingPayloadAndInvalidPagination() {
         var empty = decode(packet(11, 27, 1, 1, 0, 32));
         assertEquals(1, empty.pageNumber());
@@ -432,9 +585,46 @@ class ReportDecoderTest {
             int end = xml.indexOf(closing, start) + closing.length();
             xml = xml.substring(0, start) + xml.substring(end);
         }
-        Path copy = dir.resolve("satellite-report-test.xml");
+        return loadCopy(dir, xml);
+    }
+
+    /** A copy of the fixture whose report container has no entries for the given parameters. */
+    private static Mdb loadFixtureWithoutEntries(Path dir, String container, List<String> parameters)
+            throws Exception {
+        String xml = Files.readString(fixturePath());
+        int start = xml.indexOf("<SequenceContainer name=\"" + container + "\"");
+        assertTrue(start >= 0, container);
+        int end = xml.indexOf("</SequenceContainer>", start);
+        String body = xml.substring(start, end);
+        String closing = "</ParameterRefEntry>";
+        for (String parameter : parameters) {
+            int entry = body.indexOf("<ParameterRefEntry parameterRef=\"" + parameter + "\">");
+            assertTrue(entry >= 0, parameter);
+            int entryEnd = body.indexOf(closing, entry) + closing.length();
+            body = body.substring(0, entry) + body.substring(entryEnd);
+        }
+        return loadCopy(dir, xml.substring(0, start) + body + xml.substring(end));
+    }
+
+    private static Mdb loadCopy(Path dir, String xml) throws Exception {
+        Path copy = Files.createTempFile(dir, "satellite-report-test", ".xml");
         Files.writeString(copy, xml);
         return loadMdb(copy);
+    }
+
+    private static void assertRequiresContainer(Mdb trimmedMdb, SequenceContainer trimmedRoot, String container,
+            Map<String, Object> config) {
+        var args = YConfiguration.wrap(config);
+        assertNotNull(new ReportDecoder("test", mdb, root, args));
+        var error = assertThrows(ConfigurationException.class,
+                () -> new ReportDecoder("test", trimmedMdb, trimmedRoot, args));
+        assertTrue(error.getMessage().contains("has no MDB container /SatelliteReportTest/" + container),
+                error.getMessage());
+    }
+
+    private static ReportAssembler.Page assemblerPage(ReportDecoder.DecodedPage page) {
+        return new ReportAssembler.Page(page.pageNumber(), page.totalPages(), page.receptionTime(),
+                page.generationTime(), 16, page.sequence(), page.rows(), page.issue());
     }
 
     private static boolean hasCell(ReportRow row, String name) {

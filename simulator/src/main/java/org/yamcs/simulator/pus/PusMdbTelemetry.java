@@ -24,6 +24,7 @@ import org.yamcs.xtce.ArrayParameterEntry;
 import org.yamcs.xtce.BaseDataType;
 import org.yamcs.xtce.BinaryDataEncoding;
 import org.yamcs.xtce.BooleanDataEncoding;
+import org.yamcs.xtce.BooleanDataType;
 import org.yamcs.xtce.Comparison;
 import org.yamcs.xtce.ComparisonList;
 import org.yamcs.xtce.Condition;
@@ -49,13 +50,19 @@ import org.yamcs.xtce.util.DataTypeUtil;
 
 /**
  * Fixed-layout telemetry templates from a flight MDB, keyed by APID, service, subtype, and SID/event ID.
- * Exact selectors and the inherited entry layout identify each typed report. Payload values are raw synthetic
+ * Exact selectors and the inherited entry layout identify each typed report. A restriction on the secondary-header
+ * flag is reproduced with the flag set, as {@link PusTmPacket} sends every report. Payload values are raw synthetic
  * samples: a representable integer near zero, the first encodable enumeration, and finite floats equal to one.
  * An unsupported layout is reported with its qualified container name so other reports can still be simulated.
  */
 public final class PusMdbTelemetry {
     private static final Logger log = LoggerFactory.getLogger(PusMdbTelemetry.class);
     private static final int MAX_PACKET_BITS = (0xFFFF + 7) * 8;
+    /**
+     * ECSS-E-ST-70-41C §7.4.3.1a: every PUS TM packet except the spacecraft time report has a secondary header, so an
+     * MDB may restrict its PUS packet container to a set flag. {@link PusTmPacket} always sets it on ST[03] and ST[05].
+     */
+    private static final int SECONDARY_HEADER_PRESENT = 1;
 
     public record Report(int apid, int service, int subtype, int id, byte[] data) {
         public Report {
@@ -189,7 +196,8 @@ public final class PusMdbTelemetry {
             throw new IllegalArgumentException("invalid APID or non-octet structure/event ID");
         }
 
-        var values = Map.of(Selector.APID, apid, Selector.SERVICE, service, Selector.SUBSERVICE, subtype, idSelector, id);
+        var values = Map.of(Selector.APID, apid, Selector.SERVICE, service, Selector.SUBSERVICE, subtype, idSelector, id,
+                Selector.SECONDARY_HEADER, SECONDARY_HEADER_PRESENT);
         for (var criterion : selectors) {
             if (!criterion.matches(values)) {
                 throw new IllegalArgumentException("restriction cannot be reproduced: " + criterion.ref);
@@ -275,7 +283,7 @@ public final class PusMdbTelemetry {
     }
 
     private enum Selector {
-        APID, SERVICE, SUBSERVICE, STRUCTURE, EVENT, UNKNOWN;
+        APID, SERVICE, SUBSERVICE, STRUCTURE, EVENT, SECONDARY_HEADER, UNKNOWN;
 
         static Selector of(ParameterInstanceRef ref) {
             var path = ref.getMemberPath();
@@ -291,6 +299,9 @@ public final class PusMdbTelemetry {
             case "subtype", "pus_subservice_type", "subservice_type" -> SUBSERVICE;
             case "structure_id", "hkid", "sid" -> STRUCTURE;
             case "event_id" -> EVENT;
+            // secondary_header is the CCSDS packet ID member that pymdb writes; SecHdrFlag is its name in the Yamcs
+            // example and test MDBs.
+            case "secondary_header", "sechdrflag" -> SECONDARY_HEADER;
             default -> UNKNOWN;
             };
         }
@@ -314,6 +325,26 @@ public final class PusMdbTelemetry {
                         .filter(choice -> choice.getLabel().equals(literal))
                         .mapToLong(ValueEnumeration::getValue)
                         .findFirst().orElseThrow(() -> new IllegalArgumentException("unknown selector label " + literal));
+            }
+            if (type instanceof BooleanDataType flag) {
+                // Read the literal as Yamcs does (MatchCriteriaEvaluatorFactory.RefValueEvaluator): the calibrated
+                // value by the type's string values, such as Present and NotPresent; a raw value by its encoding.
+                // True is 1 and false is 0, which keeps the order of Boolean.compare.
+                if (!ref.useCalibratedValue() && flag.getEncoding() == null) {
+                    throw new IllegalArgumentException("raw boolean selector without an encoding: " + ref);
+                }
+                Object parsed;
+                try {
+                    parsed = ref.useCalibratedValue() ? flag.convertType(literal) : flag.parseStringForRawValue(literal);
+                } catch (IllegalArgumentException e) {
+                    throw new IllegalArgumentException("unknown boolean selector value " + literal + " for " + ref, e);
+                }
+                if (parsed instanceof Boolean bool) {
+                    return bool ? 1 : 0;
+                } else if (parsed instanceof Number number) {
+                    return number.longValue();
+                }
+                throw new IllegalArgumentException("unsupported boolean selector value " + literal + " for " + ref);
             }
             try {
                 return Long.parseLong(literal);

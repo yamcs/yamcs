@@ -64,10 +64,24 @@ Each override is keyed by the telemetry service and subtype, for example `"11-10
 
 The sub-schedule and group IDs follow the mission's ST[11] support (ECSS-E-ST-70-41C §6.11.5,
 §6.11.6). `ReportDecoder` checks the `subschedule_id` and `group_id` members of the TM[11,10]
-and TM[11,13] rows only when the MDB has them. Without a TM[11,19] or TM[11,27] container of
-the default name the service still starts, logs that the report is not collected, and treats
-that report type as unknown. Any `reportProfiles` or `correlation` entry for TM[11,19] or
-TM[11,27] asks for that report, so its container must then exist or the service fails at start.
+and TM[11,13] rows only when the MDB has them. Every one of the 17 reports is optional: without
+its container of the default name the service still starts, logs that the report is not
+collected, and treats that report type as unknown. Any `reportProfiles` or `correlation` entry
+for a report type asks for that report, so its container must then exist or the service fails at
+start. `ReportDecoder` fails when no configured space system has any of the reports, or when
+`spaceSystems` names a space system the MDB does not have. `ReportDecoder.expectedFor` gives a
+request command only the report of its own configured space system, or none when that space
+system lacks the report. A command outside every configured space system gets the report only
+when a single space system has it.
+
+A report whose container chain has neither `spare_s<service>_page_number` nor
+`spare_s<service>_total_pages`, and whose `reportProfiles` entry names no page parameter, is
+unpaged (`ReportDecoder.Binding.paged()` is false):
+`ReportDecoder.decode` returns every packet as page 1 of 1 and does not read the spare field, and
+`ReportAssembler.Attempt` completes the report from that one packet. A second packet with other
+rows in the same window is a conflict on page 1, so the report is partial. Half a pair, or a
+`reportProfiles` page name that is not in the report, fails at start. See the
+[server manual](../docs/server-manual/services/instance/satellite-report-service.rst).
 
 ## TC pipeline
 

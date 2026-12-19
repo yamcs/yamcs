@@ -27,3 +27,4 @@ Instance Services
     cfs-event-decoder
     alarm-mirror
     pus-event-decoder
+    satellite-report-service

@@ -5,13 +5,20 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
 
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.TreeMap;
+import java.util.logging.Handler;
+import java.util.logging.Level;
+import java.util.logging.LogRecord;
+import java.util.logging.Logger;
+import java.util.logging.SimpleFormatter;
 import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
@@ -170,6 +177,107 @@ class PusMdbTelemetryTest {
         assertEquals(25, telemetry.sourceDataOffset());
     }
 
+    /**
+     * ECSS-E-ST-70-41C §7.4.3.1a: every PUS TM packet but the time report has a secondary header, so the MDB
+     * restricts the PUS packet to a set secondary-header flag. The simulator always sets it on ST[03] and ST[05].
+     */
+    @Test
+    void reproducesTheSecondaryHeaderFlagOfThePusPacket() throws IOException {
+        TimeEncoding.setUp();
+        Path file = directory.resolve("pus.xml");
+        Files.writeString(file, PUS_MDB);
+
+        var telemetry = PusMdbTelemetry.load(xtce(file));
+
+        assertEquals(List.of(42, 48), housekeepingIds(telemetry),
+                "the raw flag 1 is accepted; NotPresent (structure 49) is never sent");
+        assertEquals(1, telemetry.events().size());
+        assertEquals(7, telemetry.events().getFirst().id());
+        assertEquals(25, telemetry.sourceDataOffset());
+        var hk = telemetry.housekeeping().stream().filter(report -> report.id() == 42).findFirst().orElseThrow();
+        assertArrayEquals(new byte[] { 42, (byte) 0xA0, 0, 1, 0 }, hk.data());
+
+        // Yamcs decodes the simulator's packet through the same condition.
+        var mdb = MdbFactory.createInstance(xtce(file), false, false);
+        var extractor = new XtceTmExtractor(mdb);
+        extractor.provideAll();
+        var packet = new PusTmPacket(hk.apid(), hk.data().length, hk.service(), hk.subtype());
+        packet.getUserDataBuffer().put(hk.data());
+        long now = TimeEncoding.getWallclockTime();
+        var result = extractor.processPacket(packet.getBytes(), now, now, 0);
+        var sample = result.getParameterResult().getFirstInserted(mdb.getParameter("/Flight/sample"));
+        assertNotNull(sample);
+        assertEquals(1, sample.getEngValue().toLong());
+    }
+
+    /** The Yamcs example and test MDBs name the flag SecHdrFlag. The simulator reads that name the same way. */
+    @Test
+    void reproducesTheSecondaryHeaderFlagNamedSecHdrFlag() throws IOException {
+        TimeEncoding.setUp();
+        Path file = directory.resolve("pus.xml");
+        Files.writeString(file, PUS_MDB.replace("secondary_header", "SecHdrFlag"));
+
+        var telemetry = PusMdbTelemetry.load(xtce(file));
+
+        assertEquals(List.of(42, 48), housekeepingIds(telemetry));
+        assertEquals(1, telemetry.events().size());
+    }
+
+    /**
+     * A secondary-header value that the simulator cannot read skips only the report that compares it, with a
+     * warning that names the report and the reason. The other reports still load.
+     */
+    @Test
+    void skipsOnlyTheReportWhoseSecondaryHeaderValueCannotBeRead() throws IOException {
+        TimeEncoding.setUp();
+        Path file = directory.resolve("pus.xml");
+        Files.writeString(file, UNREADABLE_FLAG_MDB);
+
+        var warnings = new ArrayList<String>();
+        var formatter = new SimpleFormatter();
+        var handler = new Handler() {
+            @Override
+            public void publish(LogRecord record) {
+                if (record.getLevel().intValue() >= Level.WARNING.intValue()) {
+                    warnings.add(formatter.formatMessage(record));
+                }
+            }
+
+            @Override
+            public void flush() {
+            }
+
+            @Override
+            public void close() {
+            }
+        };
+        // The simulator logs through slf4j-jdk14, so its warnings reach the java.util.logging logger of the class.
+        var logger = Logger.getLogger(PusMdbTelemetry.class.getName());
+        logger.addHandler(handler);
+        PusMdbTelemetry telemetry;
+        try {
+            telemetry = PusMdbTelemetry.load(xtce(file));
+        } finally {
+            logger.removeHandler(handler);
+        }
+
+        assertEquals(List.of(42, 48), housekeepingIds(telemetry), "only structures 50 to 53 are skipped, and 49");
+        assertEquals(1, telemetry.events().size());
+        assertWarned(warnings, "/Flight/unknownLabelHk", "unknown boolean selector value Maybe");
+        assertWarned(warnings, "/Flight/rawTextHk", "unknown boolean selector value Maybe");
+        assertWarned(warnings, "/Flight/unencodedFlagHk", "raw boolean selector without an encoding");
+        assertWarned(warnings, "/Flight/textFlagHk", "unsupported boolean selector value 1");
+    }
+
+    private static void assertWarned(List<String> warnings, String container, String reason) {
+        for (var warning : warnings) {
+            if (warning.contains("container " + container + ": ") && warning.contains(reason)) {
+                return;
+            }
+        }
+        fail("no warning that " + container + " was skipped because of '" + reason + "': " + warnings);
+    }
+
     /** Sorted: a subloaded Payload container is named /Flight/Payload/..., which orders before /Flight/hk. */
     private static List<Integer> housekeepingIds(PusMdbTelemetry telemetry) {
         return telemetry.housekeeping().stream().map(PusMdbTelemetry.Report::id).sorted().toList();
@@ -320,7 +428,7 @@ class PusMdbTelemetryTest {
             """;
 
     /**
-     * FLIGHT_MDB with a node level, as Hermes generates it: the typed report bases inherit from
+     * FLIGHT_MDB with a node level, as the mission MDB generator writes it: the typed report bases inherit from
      * node_space_packet, which accepts a packet on any of the node's APIDs (FLIGHT or OTHER).
      */
     private static final String NODE_MDB = FLIGHT_MDB
@@ -359,6 +467,122 @@ class PusMdbTelemetryTest {
                       <Comparison parameterRef="ccsds_packet_id/apid" value="STRANGER"/>
                       <Comparison parameterRef="structure_id" value="47"/>
                     </ComparisonList></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                </ContainerSet>""");
+
+    /**
+     * FLIGHT_MDB with the PUS header as pymdb writes it: the packet ID has the secondary-header flag, the time
+     * report requires the time APID and no secondary header, and the PUS packet requires a secondary header.
+     * Two more reports compare the flag by its raw value (structure 48) and require it absent (structure 49).
+     */
+    private static final String PUS_MDB = FLIGHT_MDB
+            .replace("""
+                    <EnumerationList><Enumeration value="19" label="FLIGHT"/></EnumerationList>""", """
+                    <EnumerationList>
+                      <Enumeration value="0" label="TIME"/>
+                      <Enumeration value="19" label="FLIGHT"/>
+                    </EnumerationList>""")
+            .replace("""
+                    <AggregateParameterType name="PacketId"><MemberList>""", """
+                    <BooleanParameterType name="SecondaryHeader" zeroStringValue="NotPresent" oneStringValue="Present">
+                      <IntegerDataEncoding sizeInBits="1" encoding="unsigned"/>
+                    </BooleanParameterType>
+                    <AggregateParameterType name="PacketId"><MemberList>
+                      <Member name="secondary_header" typeRef="SecondaryHeader"/>""")
+            // The packet ID now starts with the flag at bit 4 (CCSDS 133.0-B-2), so the APID stays at bit 5.
+            .replace("<FixedValue>5</FixedValue>", "<FixedValue>4</FixedValue>")
+            .replace("""
+                    <BaseContainer containerRef="root">""", """
+                    <BaseContainer containerRef="pus_space_packet">""")
+            .replace("""
+                  <SequenceContainer name="hk" abstract="true">""", """
+                  <SequenceContainer name="pus_time_packet">
+                    <EntryList/>
+                    <BaseContainer containerRef="root"><RestrictionCriteria><BooleanExpression><ANDedConditions>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/apid" useCalibratedValue="true"/><ComparisonOperator>==</ComparisonOperator><Value>TIME</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/secondary_header" useCalibratedValue="true"/><ComparisonOperator>==</ComparisonOperator><Value>NotPresent</Value></Condition>
+                    </ANDedConditions></BooleanExpression></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                  <SequenceContainer name="pus_space_packet" abstract="true">
+                    <EntryList/>
+                    <BaseContainer containerRef="root"><RestrictionCriteria><BooleanExpression>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/secondary_header" useCalibratedValue="true"/><ComparisonOperator>==</ComparisonOperator><Value>Present</Value></Condition>
+                    </BooleanExpression></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                  <SequenceContainer name="hk" abstract="true">""")
+            .replace("""
+                </ContainerSet>""", """
+                  <SequenceContainer name="rawFlagHk">
+                    <EntryList><ParameterRefEntry parameterRef="sample"/></EntryList>
+                    <BaseContainer containerRef="hk"><RestrictionCriteria><BooleanExpression><ANDedConditions>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/apid"/><ComparisonOperator>==</ComparisonOperator><Value>FLIGHT</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="structure_id"/><ComparisonOperator>==</ComparisonOperator><Value>48</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/secondary_header" useCalibratedValue="false"/><ComparisonOperator>==</ComparisonOperator><Value>1</Value></Condition>
+                    </ANDedConditions></BooleanExpression></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                  <SequenceContainer name="headerlessHk">
+                    <EntryList><ParameterRefEntry parameterRef="sample"/></EntryList>
+                    <BaseContainer containerRef="hk"><RestrictionCriteria><ComparisonList>
+                      <Comparison parameterRef="ccsds_packet_id/apid" value="FLIGHT"/>
+                      <Comparison parameterRef="structure_id" value="49"/>
+                      <Comparison parameterRef="ccsds_packet_id/secondary_header" value="NotPresent"/>
+                    </ComparisonList></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                </ContainerSet>""");
+
+    /**
+     * PUS_MDB with four reports whose secondary-header value the simulator cannot read: an unknown label (structure
+     * 50), a raw value that is not a number (51), a raw value of a flag without an encoding (52), and a raw value
+     * that the flag's string encoding reads as text (53). The flags of 52 and 53 are parameters of their own. The
+     * values are Conditions: the Yamcs XTCE reader checks the value of a Comparison when it loads the MDB, but not
+     * the value of a Condition.
+     */
+    private static final String UNREADABLE_FLAG_MDB = PUS_MDB
+            .replace("""
+                    </ParameterTypeSet>""", """
+                      <BooleanParameterType name="UnencodedFlag" zeroStringValue="NotPresent" oneStringValue="Present"/>
+                      <BooleanParameterType name="TextFlag" zeroStringValue="NotPresent" oneStringValue="Present">
+                        <StringDataEncoding><SizeInBits><Fixed><FixedValue>8</FixedValue></Fixed></SizeInBits></StringDataEncoding>
+                      </BooleanParameterType>
+                    </ParameterTypeSet>""")
+            .replace("""
+                    </ParameterSet>""", """
+                      <Parameter name="secondary_header" parameterTypeRef="UnencodedFlag"/>
+                      <Parameter name="SecHdrFlag" parameterTypeRef="TextFlag"/>
+                    </ParameterSet>""")
+            .replace("""
+                </ContainerSet>""", """
+                  <SequenceContainer name="unknownLabelHk">
+                    <EntryList><ParameterRefEntry parameterRef="sample"/></EntryList>
+                    <BaseContainer containerRef="hk"><RestrictionCriteria><BooleanExpression><ANDedConditions>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/apid"/><ComparisonOperator>==</ComparisonOperator><Value>FLIGHT</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="structure_id"/><ComparisonOperator>==</ComparisonOperator><Value>50</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/secondary_header" useCalibratedValue="true"/><ComparisonOperator>==</ComparisonOperator><Value>Maybe</Value></Condition>
+                    </ANDedConditions></BooleanExpression></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                  <SequenceContainer name="rawTextHk">
+                    <EntryList><ParameterRefEntry parameterRef="sample"/></EntryList>
+                    <BaseContainer containerRef="hk"><RestrictionCriteria><BooleanExpression><ANDedConditions>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/apid"/><ComparisonOperator>==</ComparisonOperator><Value>FLIGHT</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="structure_id"/><ComparisonOperator>==</ComparisonOperator><Value>51</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/secondary_header" useCalibratedValue="false"/><ComparisonOperator>==</ComparisonOperator><Value>Maybe</Value></Condition>
+                    </ANDedConditions></BooleanExpression></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                  <SequenceContainer name="unencodedFlagHk">
+                    <EntryList><ParameterRefEntry parameterRef="sample"/></EntryList>
+                    <BaseContainer containerRef="hk"><RestrictionCriteria><BooleanExpression><ANDedConditions>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/apid"/><ComparisonOperator>==</ComparisonOperator><Value>FLIGHT</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="structure_id"/><ComparisonOperator>==</ComparisonOperator><Value>52</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="secondary_header" useCalibratedValue="false"/><ComparisonOperator>==</ComparisonOperator><Value>1</Value></Condition>
+                    </ANDedConditions></BooleanExpression></RestrictionCriteria></BaseContainer>
+                  </SequenceContainer>
+                  <SequenceContainer name="textFlagHk">
+                    <EntryList><ParameterRefEntry parameterRef="sample"/></EntryList>
+                    <BaseContainer containerRef="hk"><RestrictionCriteria><BooleanExpression><ANDedConditions>
+                      <Condition><ParameterInstanceRef parameterRef="ccsds_packet_id/apid"/><ComparisonOperator>==</ComparisonOperator><Value>FLIGHT</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="structure_id"/><ComparisonOperator>==</ComparisonOperator><Value>53</Value></Condition>
+                      <Condition><ParameterInstanceRef parameterRef="SecHdrFlag" useCalibratedValue="false"/><ComparisonOperator>==</ComparisonOperator><Value>1</Value></Condition>
+                    </ANDedConditions></BooleanExpression></RestrictionCriteria></BaseContainer>
                   </SequenceContainer>
                 </ContainerSet>""");
 }

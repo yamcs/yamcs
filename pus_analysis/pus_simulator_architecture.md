@@ -203,6 +203,10 @@ TM[5,1–4] rotates through typed events, and ST[05] enable or disable commands 
 event IDs for the addressed APID. Emitted events notify ST[19] and ST[130]. The report values
 are synthetic and the service data is laid out using the loaded MDB. The simulator checks the
 MDB source-data offset against the configured CUC and spare-field widths at startup.
+A restriction on the packet's secondary header flag (`secondary_header` or `SecHdrFlag`, any letter
+case) is met with the flag set, as every simulated ST[03] and ST[05] report has a secondary header.
+A report that requires the flag absent, or whose flag value cannot be read, is skipped with a warning
+(`PusMdbTelemetry`).
 
 ST[19] and ST[21] release stored embedded TCs through `PusSimulator.processTc()`. Those releases
 produce TM verification reports, but do not automatically create independently issued ground
