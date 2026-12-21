@@ -10,6 +10,7 @@ Format and rules: [CONTRIBUTING.md](../CONTRIBUTING.md#docs).
 - [CUC time P-field check](#cuc-time-p-field-check)
 - [Satellite reports without pages or reports](#satellite-reports-without-pages-or-reports)
 - [Simulator telemetry from the flight MDB](#simulator-telemetry-from-the-flight-mdb)
+- [ProcessRunner output after stop](#processrunner-output-after-stop)
 
 ## Mission naming in tracked files
 
@@ -69,3 +70,9 @@ Format and rules: [CONTRIBUTING.md](../CONTRIBUTING.md#docs).
 | ID | Assumption | Why | Affects | Status | Owner |
 | --- | --- | --- | --- | --- | --- |
 | SIM-1 | The simulator treats a member or parameter named `secondary_header` or `SecHdrFlag` (any letter case) as the CCSDS secondary header flag of a report's restriction, and meets the restriction with the flag set. A report that requires the flag absent, or whose flag value cannot be read, is skipped with a warning. | Every ST[03] and ST[05] report the simulator sends has a secondary header: `PusTmPacket` sets the flag in its primary header. The ground MDB generator now puts the flag into the PUS packet restriction (CCSDS 133.0-B-2 secondary header flag), and without this the simulator would drop every HK and event template. `secondary_header` is the name the ground MDB generator writes; `SecHdrFlag` is the name used in the Yamcs example MDBs. | `PusMdbTelemetry` | Assumed | swarup-n |
+
+## ProcessRunner output after stop
+
+| ID | Assumption | Why | Affects | Status | Owner |
+| --- | --- | --- | --- | --- | --- |
+| PRC-1 | A read error on the process output while the service is no longer running, or after the process has exited, is the normal end of the output: it is logged at debug level and ends the reader thread. A read error while the service runs and the process is alive is still logged as an error. | `Process.destroy()` closes the output stream under the reader thread, so every stop of a talkative process (for example the simulator, when its instance fails or Yamcs shuts down) ended the thread with an uncaught `UncheckedIOException: Stream closed`, which the crash handler reported. | `ProcessRunner.startProcess` | Assumed | swarup-n |

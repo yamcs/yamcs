@@ -4,6 +4,7 @@ import java.io.BufferedReader;
 import java.io.File;
 import java.io.IOException;
 import java.io.InputStreamReader;
+import java.io.UncheckedIOException;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ScheduledExecutorService;
@@ -147,11 +148,12 @@ public class ProcessRunner extends AbstractYamcsService {
     }
 
     private void startProcess() throws IOException {
-        process = pb.start();
+        var started = pb.start();
+        process = started;
 
         // Start a thread for reading process output. The thread lifecycle is linked to the process.
         new Thread(() -> {
-            try (var reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+            try (var reader = new BufferedReader(new InputStreamReader(started.getInputStream()))) {
                 reader.lines().forEach(line -> {
                     line = CharMatcher.whitespace().trimTrailingFrom(line);
                     switch (logLevel) {
@@ -172,8 +174,14 @@ public class ProcessRunner extends AbstractYamcsService {
                     }
                     onProcessOutput(line);
                 });
-            } catch (IOException e) {
-                log.error("Exception while gobbling process output", e);
+            } catch (IOException | UncheckedIOException e) {
+                // Process.destroy() closes the output stream under the reader, so a
+                // stop of this service, or the end of the process, ends the read this way.
+                if (!isRunning() || !started.isAlive()) {
+                    log.debug("Process output closed: {}", e.getMessage());
+                } else {
+                    log.error("Exception while gobbling process output", e);
+                }
             }
         }, getClass().getSimpleName() + " Gobbler").start();
     }
