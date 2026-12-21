@@ -1,3 +1,8 @@
 .paused td {
   font-style: italic;
 }
+
+.description {
+  font-weight: normal;
+  opacity: 0.7;
+}

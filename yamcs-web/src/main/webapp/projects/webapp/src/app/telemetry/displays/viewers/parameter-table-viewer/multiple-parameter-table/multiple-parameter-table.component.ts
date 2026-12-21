@@ -8,15 +8,19 @@ import {
   OnDestroy,
   OnInit,
   Output,
+  ViewChild,
 } from '@angular/core';
 import { MatTableDataSource } from '@angular/material/table';
 import {
+  Parameter,
   ParameterValue,
   Synchronizer,
   WebappSdkModule,
+  YaColumnChooser,
+  YaColumnInfo,
   YamcsService,
 } from '@yamcs/webapp-sdk';
-import { Subscription } from 'rxjs';
+import { BehaviorSubject, combineLatest, Subscription } from 'rxjs';
 import { ParameterTableBuffer } from '../ParameterTableBuffer';
 import { ParameterTable } from '../ParameterTableModel';
 
@@ -39,6 +43,9 @@ export class MultipleParameterTableComponent
   buffer: ParameterTableBuffer;
 
   @Input()
+  parameterInfo = new Map<string, Parameter>();
+
+  @Input()
   showActions: boolean;
 
   @Input()
@@ -57,16 +64,25 @@ export class MultipleParameterTableComponent
 
   private syncSubscription: Subscription;
 
-  private defaultColumns = [
-    'severity',
-    'name',
-    'generationTime',
-    'rawValue',
-    'engValue',
-    'acquisitionStatus',
+  @ViewChild(YaColumnChooser, { static: true })
+  columnChooser: YaColumnChooser;
+
+  columns: YaColumnInfo[] = [
+    { id: 'severity', label: 'Severity', visible: true },
+    { id: 'name', label: 'Name', alwaysVisible: true },
+    { id: 'shortDescription', label: 'Description', visible: true },
+    { id: 'longDescription', label: 'Long description', visible: false },
+    { id: 'generationTime', label: 'Generation time', visible: true },
+    { id: 'receptionTime', label: 'Reception time', visible: false },
+    { id: 'rawValue', label: 'Raw', visible: true },
+    { id: 'engValue', label: 'Eng', visible: true },
+    { id: 'acquisitionStatus', label: 'Acquisition status', visible: true },
   ];
 
-  displayedColumns: string[];
+  displayedColumns: string[] = [];
+
+  private showActions$ = new BehaviorSubject<boolean>(false);
+  private columnsSubscription: Subscription;
 
   transformRowForSelection = (item: ParameterTableRecord) => item.name;
 
@@ -83,6 +99,14 @@ export class MultipleParameterTableComponent
   }
 
   ngOnInit() {
+    this.columnsSubscription = combineLatest([
+      this.columnChooser.displayedColumns$,
+      this.showActions$,
+    ]).subscribe(([chosen, showActions]) => {
+      this.displayedColumns = showActions
+        ? ['select', ...chosen, 'actions']
+        : chosen;
+    });
     this.refreshTable();
   }
 
@@ -98,11 +122,7 @@ export class MultipleParameterTableComponent
   }
 
   ngOnChanges() {
-    if (this.showActions) {
-      this.displayedColumns = ['select', ...this.defaultColumns, 'actions'];
-    } else {
-      this.displayedColumns = this.defaultColumns;
-    }
+    this.showActions$.next(!!this.showActions);
   }
 
   toggleOne(name: string) {
@@ -117,6 +137,7 @@ export class MultipleParameterTableComponent
 
   ngOnDestroy() {
     this.syncSubscription?.unsubscribe();
+    this.columnsSubscription?.unsubscribe();
   }
 }
 

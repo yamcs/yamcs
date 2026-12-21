@@ -1,3 +1,7 @@
+<ya-filter-bar>
+  <ya-column-chooser [columns]="columns" preferenceKey="parameterTable" />
+</ya-filter-bar>
+
 @if (dataSource.data.length) {
   <table mat-table [dataSource]="dataSource" class="ya-data-table expand" [class.paused]="paused">
     <ng-container cdkColumnDef="select">
@@ -32,6 +36,24 @@
         <a [routerLink]="'/telemetry/parameters' + row.name" [queryParams]="{ c: yamcs.context }">
           {{ row.name }}
         </a>
+      </td>
+    </ng-container>
+
+    <ng-container cdkColumnDef="shortDescription">
+      <th mat-header-cell *cdkHeaderCellDef>Description</th>
+      <td
+        mat-cell
+        *cdkCellDef="let row"
+        class="wrap200"
+        [matTooltip]="parameterInfo.get(row.name)?.longDescription">
+        {{ parameterInfo.get(row.name)?.shortDescription || "-" }}
+      </td>
+    </ng-container>
+
+    <ng-container cdkColumnDef="longDescription">
+      <th mat-header-cell *cdkHeaderCellDef>Long description</th>
+      <td mat-cell *cdkCellDef="let row" class="wrap200">
+        {{ parameterInfo.get(row.name)?.longDescription || "-" }}
       </td>
     </ng-container>
 

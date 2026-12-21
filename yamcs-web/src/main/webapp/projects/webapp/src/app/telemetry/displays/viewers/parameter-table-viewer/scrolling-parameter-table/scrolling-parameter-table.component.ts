@@ -11,6 +11,7 @@ import {
 import { UntypedFormControl } from '@angular/forms';
 import { MatTableDataSource } from '@angular/material/table';
 import {
+  Parameter,
   ParameterValue,
   Synchronizer,
   WebappSdkModule,
@@ -35,6 +36,9 @@ export class ScrollingParameterTable implements OnInit, OnChanges, OnDestroy {
 
   @Input()
   buffer: ParameterTableBuffer;
+
+  @Input()
+  parameterInfo = new Map<string, Parameter>();
 
   @Input()
   showActions: boolean;

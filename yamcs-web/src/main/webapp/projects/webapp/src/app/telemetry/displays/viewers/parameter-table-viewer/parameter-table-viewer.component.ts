@@ -4,6 +4,7 @@ import { MatDialog } from '@angular/material/dialog';
 import {
   ConfigService,
   NamedObjectId,
+  Parameter,
   ParameterSubscription,
   StorageClient,
   WebappSdkModule,
@@ -38,6 +39,9 @@ export class ParameterTableViewerComponent implements Viewer, OnDestroy {
   public model$ = new BehaviorSubject<ParameterTable | null>(null);
   buffer = new ParameterTableBuffer();
 
+  // MDB definitions of the table's parameters, used to show their descriptions
+  parameterInfo = new Map<string, Parameter>();
+
   public paused$ = new BehaviorSubject<boolean>(false);
   public hasUnsavedChanges$ = new BehaviorSubject<boolean>(false);
   showActions$ = new BehaviorSubject<boolean>(false);
@@ -61,6 +65,7 @@ export class ParameterTableViewerComponent implements Viewer, OnDestroy {
         const model: ParameterTable = JSON.parse(text);
         this.model$.next(model);
         this.createOrModifySubscription();
+        this.loadParameterInfo(model.parameters);
       });
     });
     return Promise.resolve();
@@ -118,6 +123,21 @@ export class ParameterTableViewerComponent implements Viewer, OnDestroy {
     this.hasUnsavedChanges$.next(true);
 
     this.createOrModifySubscription();
+    this.loadParameterInfo([name]);
+  }
+
+  private loadParameterInfo(names: string[]) {
+    for (const name of names) {
+      if (this.parameterInfo.has(name)) {
+        continue;
+      }
+      this.yamcs.yamcsClient
+        .getParameter(this.yamcs.instance!, name)
+        .then((parameter) => this.parameterInfo.set(name, parameter))
+        .catch(() => {
+          // Not in the MDB (or not resolvable by name): show no description
+        });
+    }
   }
 
   /**
