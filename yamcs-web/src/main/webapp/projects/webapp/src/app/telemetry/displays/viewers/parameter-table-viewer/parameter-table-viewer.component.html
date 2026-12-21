@@ -5,6 +5,7 @@
         <app-scrolling-parameter-table
           [model]="model"
           [buffer]="buffer"
+          [parameterInfo]="parameterInfo"
           [paused]="paused$ | async"
           [showActions]="showActions$ | async"
           (moveLeft)="moveUp($event)"
@@ -15,6 +16,7 @@
         <app-multiple-parameter-table
           [model]="model"
           [buffer]="buffer"
+          [parameterInfo]="parameterInfo"
           [paused]="paused$ | async"
           [showActions]="showActions$ | async"
           [selection]="selection"

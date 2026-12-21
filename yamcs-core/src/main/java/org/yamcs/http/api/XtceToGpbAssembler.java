@@ -636,6 +636,9 @@ public class XtceToGpbAssembler {
             if (p.getShortDescription() != null) {
                 b.setShortDescription(p.getShortDescription());
             }
+            if (p.getLongDescription() != null) {
+                b.setLongDescription(p.getLongDescription());
+            }
             DataSource xtceDs = p.getDataSource();
             if (xtceDs != null) {
                 b.setDataSource(DataSourceType.valueOf(xtceDs.name()));
@@ -646,9 +649,6 @@ public class XtceToGpbAssembler {
         }
 
         if (detail == DetailLevel.FULL) {
-            if (p.getLongDescription() != null) {
-                b.setLongDescription(p.getLongDescription());
-            }
             if (p.getAliasSet() != null) {
                 Map<String, String> aliases = p.getAliasSet().getAliases();
                 for (Entry<String, String> me : aliases.entrySet()) {

@@ -148,6 +148,18 @@
         </td>
       </ng-container>
 
+      <ng-container matColumnDef="longDescription">
+        <th mat-header-cell *matHeaderCellDef class="wrap200">Long description</th>
+        <td mat-cell *matCellDef="let item" class="wrap200">
+          @if (item.system) {
+            {{ item.system.longDescription || "-" }}
+          }
+          @if (item.parameter) {
+            {{ item.parameter.longDescription || "-" }}
+          }
+        </td>
+      </ng-container>
+
       @for (aliasColumn of aliasColumns$ | async; track aliasColumn) {
         <ng-container [matColumnDef]="aliasColumn.id">
           <th mat-header-cell *matHeaderCellDef>

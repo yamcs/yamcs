@@ -32,6 +32,7 @@ export const PLIST_COLUMNS: YaColumnInfo[] = [
   { id: 'gentime', label: 'Generation time', visible: false },
   { id: 'rectime', label: 'Reception time', visible: false },
   { id: 'shortDescription', label: 'Description', visible: true },
+  { id: 'longDescription', label: 'Long description', visible: false },
   { id: 'actions', label: '', alwaysVisible: true },
 ];
 

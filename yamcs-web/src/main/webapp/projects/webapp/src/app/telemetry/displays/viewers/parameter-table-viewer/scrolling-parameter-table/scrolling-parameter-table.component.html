@@ -12,6 +12,11 @@
             [queryParams]="{ c: yamcs.context }">
             {{ parameter }}
           </a>
+          @if (parameterInfo.get(parameter)?.shortDescription; as descr) {
+            <div class="description" [matTooltip]="parameterInfo.get(parameter)?.longDescription">
+              {{ descr }}
+            </div>
+          }
           @if (showActions) {
             <ya-more>
               <button mat-menu-item (click)="moveLeft.emit(i)">Move left</button>
