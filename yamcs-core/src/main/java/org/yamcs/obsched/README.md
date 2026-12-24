@@ -136,7 +136,6 @@ Where these adapters will live (yamcs core or plugins) is not decided.
 ## Open work
 
 - Automatic sync at AOS (currently manual).
-- Timeline band (read-only timeline source).
 - State icons in the UI (under discussion).
 - PUS: time shift of an on-board entry with TC(11,7) instead of delete + insert.
 - Optional deletion of foreign items.

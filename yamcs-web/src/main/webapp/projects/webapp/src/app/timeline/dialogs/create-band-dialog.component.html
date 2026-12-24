@@ -12,6 +12,9 @@
       @case ("ITEM_BAND") {
         <h2>{{ config.title }} item band</h2>
       }
+      @case ("ONBOARD_SCHEDULE_BAND") {
+        <h2>{{ config.title }} on-board schedule band</h2>
+      }
       @case ("PARAMETER_PLOT") {
         <h2>{{ config.title }} parameter plot</h2>
       }
@@ -37,6 +40,9 @@
         }
         @case ("ITEM_BAND") {
           <app-create-item-band (validChange)="onValidChange($event)" />
+        }
+        @case ("ONBOARD_SCHEDULE_BAND") {
+          <app-create-onboard-schedule-band (validChange)="onValidChange($event)" />
         }
         @case ("PARAMETER_PLOT") {
           <app-create-parameter-plot (validChange)="onValidChange($event)" />

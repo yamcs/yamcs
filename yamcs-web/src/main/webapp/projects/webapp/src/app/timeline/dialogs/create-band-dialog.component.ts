@@ -9,6 +9,7 @@ import {
 } from '@yamcs/webapp-sdk';
 import { CreateCommandBandComponent } from '../band-forms/create-command-band.component';
 import { CreateItemBandComponent } from '../band-forms/create-item-band.component';
+import { CreateOnboardScheduleBandComponent } from '../band-forms/create-onboard-schedule-band.component';
 import { CreateParameterPlotComponent } from '../band-forms/create-parameter-plot.component';
 import { CreateParameterStatesComponent } from '../band-forms/create-parameter-states.component';
 import { CreateSpacerComponent } from '../band-forms/create-spacer.component';
@@ -28,6 +29,7 @@ export interface CreateBandDialogData {
     BandTypeSelectionComponent,
     CreateCommandBandComponent,
     CreateItemBandComponent,
+    CreateOnboardScheduleBandComponent,
     CreateParameterPlotComponent,
     CreateParameterStatesComponent,
     CreateSpacerComponent,
@@ -49,6 +51,7 @@ export class CreateBandDialogComponent {
 
   private commandBandEl = viewChild(CreateCommandBandComponent);
   private itemBandEl = viewChild(CreateItemBandComponent);
+  private onboardScheduleBandEl = viewChild(CreateOnboardScheduleBandComponent);
   private parameterPlotEl = viewChild(CreateParameterPlotComponent);
   private parameterStatesEl = viewChild(CreateParameterStatesComponent);
   private spacerEl = viewChild(CreateSpacerComponent);
@@ -75,6 +78,9 @@ export class CreateBandDialogComponent {
         break;
       case 'ITEM_BAND':
         request = this.itemBandEl()!.createRequest();
+        break;
+      case 'ONBOARD_SCHEDULE_BAND':
+        request = this.onboardScheduleBandEl()!.createRequest();
         break;
       case 'PARAMETER_PLOT':
         request = this.parameterPlotEl()!.createRequest();

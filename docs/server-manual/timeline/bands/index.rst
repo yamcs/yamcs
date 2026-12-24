@@ -10,4 +10,5 @@ Bands
     parameter-plot
     parameter-states
     command-band
+    onboard-schedule-band
     spacer

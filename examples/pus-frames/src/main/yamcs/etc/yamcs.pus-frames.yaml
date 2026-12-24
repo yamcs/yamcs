@@ -29,6 +29,7 @@ services:
       type: "realtime"
   - class: org.yamcs.archive.CommandHistoryRecorder
   - class: org.yamcs.parameterarchive.ParameterArchive
+  - class: org.yamcs.timeline.TimelineService
   - class: org.yamcs.simulator.SimulatorCommander
     args:
       type: pus

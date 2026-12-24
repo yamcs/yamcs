@@ -128,6 +128,8 @@ Web interface
 
 Each scheduler has an On-board schedule page under Commanding. It shows the pending changes, the entries with their state and the result of the last read back or sync, including the foreign items. Entries can be filtered on the adapter options that partition the schedule (for PUS: sub-schedule and group). Entries are added and replaced with the same command form as in the command sender.
 
+The entries can also be shown on the timeline, with an :doc:`on-board schedule band <../../timeline/bands/onboard-schedule-band>`.
+
 
 HTTP API
 --------

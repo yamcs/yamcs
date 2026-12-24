@@ -30,6 +30,7 @@ import {
   Formatter,
   MessageService,
   Preferences,
+  ScheduleEntry,
   Synchronizer,
   TimelineBand,
   TimelineItem,
@@ -47,6 +48,7 @@ import { debounceTime } from 'rxjs/operators';
 import { BandBase } from './bands/BandBase';
 import { CommandBand } from './bands/command-band/CommandBand';
 import { ItemBand } from './bands/item-band/ItemBand';
+import { OnboardScheduleBand } from './bands/onboard-schedule-band/OnboardScheduleBand';
 import { ParameterPlot } from './bands/parameter-plot/ParameterPlot';
 import { ParameterStateBand } from './bands/parameter-states/ParameterStateBand';
 import { TimeRuler } from './bands/time-ruler/TimeRuler';
@@ -327,6 +329,19 @@ export class TimelineComponent implements AfterViewInit, OnDestroy {
           const band = new CommandBand(this, bandInfo);
           this.bands.push(band);
           this.installBandListeners(band);
+        } else if (bandInfo.type === 'ONBOARD_SCHEDULE_BAND') {
+          const band = new OnboardScheduleBand(
+            this,
+            bandInfo,
+            this.yamcs,
+            this.messageService,
+            this.formatter,
+            this.tooltipInstance,
+            this.authService,
+            (entry) => this.openScheduleEntry(entry),
+          );
+          this.bands.push(band);
+          this.installBandListeners(band);
         } else if (bandInfo.type === 'PARAMETER_PLOT') {
           const band = new ParameterPlot(
             this,
@@ -369,6 +384,16 @@ export class TimelineComponent implements AfterViewInit, OnDestroy {
     if (!document.hidden) {
       this.refreshView();
     }
+  }
+
+  private openScheduleEntry(entry: ScheduleEntry) {
+    this.router.navigate(['/commanding/onboard-schedule'], {
+      queryParams: {
+        c: this.yamcs.context,
+        scheduler: entry.scheduler,
+        entry: entry.id,
+      },
+    });
   }
 
   private installBandListeners(band: Band) {

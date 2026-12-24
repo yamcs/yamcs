@@ -3,7 +3,10 @@ import {
   Component,
   ElementRef,
   OnDestroy,
+  effect,
+  inject,
   output,
+  signal,
   viewChild,
 } from '@angular/core';
 import {
@@ -15,7 +18,13 @@ import {
   Timeline,
   TimeRuler,
 } from '@fqqb/timeline';
-import { WebappSdkModule } from '@yamcs/webapp-sdk';
+import {
+  AuthService,
+  MessageService,
+  WebappSdkModule,
+  YamcsService,
+} from '@yamcs/webapp-sdk';
+import { stateColors } from '../../commanding/onboard-schedule/entry-info';
 
 @Component({
   selector: 'app-band-type-selection',
@@ -50,6 +59,30 @@ export class BandTypeSelectionComponent implements AfterViewInit, OnDestroy {
   commandBandContainer =
     viewChild.required<ElementRef<HTMLDivElement>>('commandBand');
   commandBandPreview?: Timeline;
+
+  /** Only offered if there is an on-board scheduler that the user may read */
+  hasOnboardScheduler = signal(false);
+  onboardScheduleContainer =
+    viewChild<ElementRef<HTMLDivElement>>('onboardSchedule');
+  onboardSchedulePreview?: Timeline;
+
+  constructor() {
+    const yamcs = inject(YamcsService);
+    const messageService = inject(MessageService);
+    const user = inject(AuthService).getUser()!;
+    if (user.hasSystemPrivilege('ReadOnboardSchedule')) {
+      yamcs.yamcsClient
+        .getOnboardSchedulers(yamcs.instance!)
+        .then((schedulers) => this.hasOnboardScheduler.set(!!schedulers.length))
+        .catch((err) => messageService.showError(err));
+    }
+    effect(() => {
+      const container = this.onboardScheduleContainer();
+      if (container && !this.onboardSchedulePreview) {
+        this.createOnboardSchedulePreview(container.nativeElement);
+      }
+    });
+  }
 
   ngAfterViewInit(): void {
     this.createTimeRulerPreview();
@@ -175,6 +208,30 @@ export class BandTypeSelectionComponent implements AfterViewInit, OnDestroy {
     ];
   }
 
+  private createOnboardSchedulePreview(target: HTMLDivElement) {
+    target.style.height = `${this.previewHeight + 1}px`;
+    this.onboardSchedulePreview = new Timeline(target);
+    this.onboardSchedulePreview.tool = undefined;
+    this.onboardSchedulePreview.background = 'transparent';
+    this.onboardSchedulePreview.setViewRange(0, 100);
+
+    const band = new ItemBand(this.onboardSchedulePreview);
+    band.itemHeight = this.previewHeight;
+    band.paddingTop = 0;
+    band.paddingBottom = 0;
+    const states = ['COMPLETED', 'ONBOARD', 'NOT_ONBOARD'] as const;
+    band.items = states.map((state, i) => {
+      const { background, foreground } = stateColors(state);
+      return {
+        start: 10 + i * 35,
+        label: 'ABC'[i],
+        background,
+        borderColor: foreground,
+        borderWidth: 1,
+      };
+    });
+  }
+
   ngOnDestroy(): void {
     this.timeRulerPreview?.disconnect();
     this.itemBandPreview?.disconnect();
@@ -182,5 +239,6 @@ export class BandTypeSelectionComponent implements AfterViewInit, OnDestroy {
     this.parameterPlotPreview?.disconnect();
     this.parameterStatesPreview?.disconnect();
     this.commandBandPreview?.disconnect();
+    this.onboardSchedulePreview?.disconnect();
   }
 }

@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy } from '@angular/core';
 import { UntypedFormControl, UntypedFormGroup } from '@angular/forms';
 import { MatDialog } from '@angular/material/dialog';
 import { Title } from '@angular/platform-browser';
+import { ActivatedRoute } from '@angular/router';
 import {
   EntryOptionInfo,
   MessageService,
@@ -20,6 +21,7 @@ import {
   EditScheduleEntryDialogData,
   ScheduleEntryResult,
 } from './edit-schedule-entry-dialog/edit-schedule-entry-dialog.component';
+import { effectiveOptions, formatValue, stateColors } from './entry-info';
 
 /**
  * Ground model of an on-board time-tagged schedule: planned entries, their
@@ -58,12 +60,15 @@ export class OnboardScheduleComponent implements OnDestroy {
   private interval = DEFAULT_INTERVAL;
   /** Oldest release time loaded (ISO string), null if no limit */
   private start: string | null = null;
+  /** Entry to scroll to as soon as it is listed */
+  private scrollToId: string | null = null;
 
   constructor(
     readonly yamcs: YamcsService,
     private messageService: MessageService,
     private dialog: MatDialog,
     title: Title,
+    route: ActivatedRoute,
   ) {
     title.setTitle('On-board schedule');
 
@@ -77,7 +82,13 @@ export class OnboardScheduleComponent implements OnDestroy {
       .then((schedulers) => {
         this.schedulers$.next(schedulers);
         if (schedulers.length) {
-          this.selectScheduler(schedulers[0]);
+          const params = route.snapshot.queryParamMap;
+          const requested = schedulers.find((s) => s.name === params.get('scheduler'));
+          this.selectScheduler(requested ?? schedulers[0]);
+          const entryId = params.get('entry');
+          if (entryId) {
+            this.showEntry(entryId);
+          }
         }
       })
       .catch((err) => messageService.showError(err));
@@ -119,6 +130,33 @@ export class OnboardScheduleComponent implements OnDestroy {
         }
       },
     );
+  }
+
+  /**
+   * Expands an entry and scrolls to it, widening the filters if they exclude it.
+   */
+  private showEntry(id: string) {
+    const scheduler = this.scheduler$.value!;
+    this.yamcs.yamcsClient
+      .getScheduleEntry(this.yamcs.instance!, scheduler.name, id)
+      .then((entry) => {
+        if (this.scheduler$.value !== scheduler) {
+          return;
+        }
+        this.scrollToId = entry.id;
+        this.expanded$.next(entry);
+        const now = this.yamcs.getMissionTime();
+        const releaseTime = new Date(entry.releaseTime);
+        const interval =
+          [DEFAULT_INTERVAL, 'P7D', 'P30D'].find(
+            (candidate) => utils.subtractDuration(now, candidate) < releaseTime,
+          ) ?? 'NO_LIMIT';
+        this.filterForm.patchValue({
+          interval,
+          deleted: entry.intent === 'DELETED' ? 'show' : '',
+        });
+      })
+      .catch((err) => this.messageService.showError(err));
   }
 
   private loadPendingChanges() {
@@ -198,6 +236,15 @@ export class OnboardScheduleComponent implements OnDestroy {
       )
       .sort((a, b) => a.releaseTime.localeCompare(b.releaseTime));
     this.entries$.next(entries);
+
+    const scrollToId = this.scrollToId;
+    if (scrollToId && entries.some((e) => e.id === scrollToId)) {
+      this.scrollToId = null;
+      // after the rows are rendered
+      setTimeout(() => {
+        document.getElementById(`entry-${scrollToId}`)?.scrollIntoView({ block: 'center' });
+      });
+    }
   }
 
   filterableOptions(scheduler: OnboardScheduler | null) {
@@ -225,26 +272,8 @@ export class OnboardScheduleComponent implements OnDestroy {
    * Options of an entry with their effective values, defaults included.
    */
   effectiveOptions(entry: ScheduleEntry) {
-    const scheduler = this.scheduler$.value;
-    const result: { name: string; value: string; isDefault: boolean }[] = [];
-    const declared = new Set<string>();
-    for (const opt of scheduler?.entryOptions || []) {
-      declared.add(opt.name);
-      const own = entry.options?.[opt.name];
-      if (own !== undefined && own !== null) {
-        result.push({ name: opt.name, value: this.formatValue(own), isDefault: false });
-      } else if (opt.defaultValue !== undefined && opt.defaultValue !== null) {
-        result.push({ name: opt.name, value: this.formatValue(opt.defaultValue), isDefault: true });
-      }
-    }
-    for (const [name, value] of Object.entries(entry.options || {})) {
-      if (!declared.has(name)) {
-        result.push({ name, value: this.formatValue(value), isDefault: false });
-      }
-    }
-    return result;
+    return effectiveOptions(this.scheduler$.value, entry);
   }
-
 
   private openDialog(data: EditScheduleEntryDialogData) {
     return this.dialog
@@ -391,11 +420,8 @@ export class OnboardScheduleComponent implements OnDestroy {
     return Object.entries(values || {});
   }
 
-  formatValue(value: any): string {
-    if (value === null || value === undefined) {
-      return '';
-    }
-    return typeof value === 'object' ? JSON.stringify(value) : String(value);
+  formatValue(value: any) {
+    return formatValue(value);
   }
 
   /**
@@ -416,23 +442,8 @@ export class OnboardScheduleComponent implements OnDestroy {
     return history.length ? history[history.length - 1] : null;
   }
 
-  stateClass(entry: ScheduleEntry) {
-    switch (entry.state) {
-      case 'COMPLETED':
-        return 'ok';
-      case 'FAILED':
-      case 'MISSED':
-        return 'error';
-      case 'UNKNOWN':
-      case 'SKIPPED':
-        return 'warning';
-      case 'ONBOARD':
-      case 'RELEASED':
-      case 'STARTED':
-        return 'progress';
-      default:
-        return 'neutral';
-    }
+  stateColors(entry: ScheduleEntry) {
+    return stateColors(entry.state);
   }
 
   ngOnDestroy() {

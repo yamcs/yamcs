@@ -359,6 +359,10 @@ enum TimelineBandType {
   COMMAND_BAND = 4;
   PARAMETER_PLOT = 5;
   PARAMETER_STATES = 6;
+
+  // Entries of an on-board scheduler, at their release time. The band property
+  // `scheduler` is the name of the scheduler.
+  ONBOARD_SCHEDULE_BAND = 7;
 }
 
 message BatchDeleteItemsRequest {
