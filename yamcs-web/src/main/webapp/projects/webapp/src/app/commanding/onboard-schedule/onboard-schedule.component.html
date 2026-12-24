@@ -1,0 +1,363 @@
+<ya-instance-page>
+  <ya-instance-toolbar>
+    <ng-template ya-instance-toolbar-label>
+      On-board schedule
+      <ya-help>
+        <p>
+          Time-tagged commands planned on the ground for the on-board scheduler. Entries can be
+          planned at any time, also during LOS.
+        </p>
+        <p>
+          <strong>Pending changes</strong> shows at all times what the next sync will do on board,
+          computed on the ground: entries to insert, and entries deleted or replaced on the ground
+          that are to be removed from board.
+        </p>
+        <p>
+          <strong>Read back</strong> reads the on-board schedule and updates the state of the
+          entries from it. <strong>Sync</strong> reads back, then makes the pending changes on
+          board and verifies them. Both need contact with the spacecraft.
+        </p>
+        <p>
+          The state of each entry is updated from telemetry, including telemetry recorded on
+          board during LOS and dumped afterwards.
+        </p>
+      </ya-help>
+    </ng-template>
+
+    @if (scheduler$ | async; as scheduler) {
+      <ya-page-button
+        (click)="addEntry()"
+        icon="add_circle"
+        matTooltip="Plan a new command in the ground schedule. Nothing is sent until the next sync.">
+        Add entry
+      </ya-page-button>
+      @if (scheduler.capabilities.readBack) {
+        <ya-page-button
+          (click)="sync('readBack')"
+          icon="download"
+          matTooltip="Read the on-board schedule and update the state of the entries from it. Nothing is changed on board. Needs contact with the spacecraft."
+          [disabled]="(syncing$ | async) !== null">
+          Read back
+        </ya-page-button>
+      }
+      <ya-page-button
+        (click)="sync('sync')"
+        icon="sync"
+        matTooltip="Read back, then make the pending changes on board: delete the entries deleted or replaced on the ground and insert the new ones. Needs contact with the spacecraft."
+        [disabled]="(syncing$ | async) !== null">
+        Sync
+      </ya-page-button>
+    }
+  </ya-instance-toolbar>
+
+  <ya-panel>
+    @if ((schedulers$ | async)?.length === 0) {
+      <ya-empty-message>
+        No on-board scheduler is configured for this instance. Add an
+        <code>org.yamcs.obsched.OnboardSchedulerService</code> to the instance services.
+      </ya-empty-message>
+    }
+
+    @if (scheduler$ | async; as scheduler) {
+      @if ((schedulers$ | async)!.length > 1) {
+        <p>
+          Scheduler:
+          @for (s of schedulers$ | async; track s.name) {
+            <ya-text-action
+              (click)="selectScheduler(s)"
+              [class.active]="s.name === scheduler.name">
+              {{ s.name }}
+            </ya-text-action>
+          }
+        </p>
+      }
+      <p class="hint">
+        {{ scheduler.name }} ({{ scheduler.adapter }}) &middot;
+        {{ scheduler.capabilities.readBack ? 'read-back' : 'no read-back' }} &middot;
+        {{ scheduler.capabilities.entryLevelEdit ? 'entry-level edits' : 'whole-schedule replace' }}
+        &middot; minimum lead time {{ +scheduler.capabilities.minLeadTime / 1000 }} s
+      </p>
+
+      @if (syncing$ | async; as mode) {
+        <p class="hint">
+          {{ mode === 'sync' ? 'Syncing' : 'Reading back' }}…
+        </p>
+      }
+
+      @if (pendingChanges$ | async; as pending) {
+        <div class="pending" [class.none]="!pending.steps?.length">
+          @if (pending.steps?.length) {
+            @let pendingExpanded = pendingExpanded$ | async;
+            <button
+              type="button"
+              class="pending-title"
+              [attr.aria-expanded]="pendingExpanded"
+              (click)="pendingExpanded$.next(!pendingExpanded)">
+              <mat-icon class="pending-icon">pending_actions</mat-icon>
+              Pending changes: the next sync will send
+              {{ pending.steps!.length }}
+              {{ pending.steps!.length === 1 ? 'command' : 'commands' }}
+              <mat-icon class="pending-icon">
+                {{ pendingExpanded ? 'expand_less' : 'expand_more' }}
+              </mat-icon>
+            </button>
+            @if (pendingExpanded) {
+              <ul>
+                @for (step of pending.steps; track $index) {
+                  <li>{{ step.description }}</li>
+                }
+              </ul>
+            }
+          } @else {
+            <mat-icon class="pending-icon">check</mat-icon>
+            No pending changes: the on-board schedule matches the plan, as far as known on the
+            ground.
+          }
+          @for (w of pending.warnings; track $index) {
+            <div class="warning">{{ w }}</div>
+          }
+        </div>
+      }
+
+      <ya-filter-bar [formGroup]="filterForm">
+        <ya-select
+          icon="access_time"
+          formControlName="interval"
+          matTooltip="Oldest release time shown. Entries due in the future are always shown.">
+          <ya-option id="PT1H" label="Released in the last hour and later" />
+          <ya-option id="PT6H" label="Released in the last 6 hours and later" />
+          <ya-option id="P1D" label="Released in the last 24 hours and later" />
+          <ya-option id="P7D" label="Released in the last 7 days and later" />
+          <ya-option id="P30D" label="Released in the last 30 days and later" />
+          <ya-option id="NO_LIMIT" label="All release times" />
+        </ya-select>
+        @for (f of (filterValues$ | async) || []; track f.option.name) {
+          <ya-select [formControlName]="f.option.name">
+            <ya-option id="" [label]="'Any ' + (f.option.description || f.option.name)" />
+            @for (v of f.values; track v) {
+              <ya-option
+                [id]="v"
+                [label]="(f.option.description || f.option.name) + ': ' + optionLabel(v)" />
+            }
+          </ya-select>
+        }
+        <ya-select formControlName="deleted">
+          <ya-option id="" label="Without deleted entries" />
+          <ya-option id="show" label="With deleted entries" />
+        </ya-select>
+      </ya-filter-bar>
+
+      <table yaDataTable style="width: 100%">
+        <tr>
+          <th class="help" matTooltip="Time at which the on-board scheduler releases the command">
+            Release time
+          </th>
+          <th
+            class="help"
+            matTooltip="Command to release, with its arguments and the scheduler options (default values in grey)">
+            Command
+          </th>
+          <th
+            class="help"
+            matTooltip="Where the entry is on board, from the latest update: NOT_ONBOARD, UPLOAD_PENDING, ONBOARD, then RELEASED, STARTED and COMPLETED or FAILED from telemetry. MISSED: release time passed before it could be uploaded. UNKNOWN: release time passed while not confirmed on board, no telemetry about it yet. A delete icon marks an entry deleted on the ground and still to be removed from board at the next sync.">
+            State
+          </th>
+          <th class="help" [matTooltip]="scheduler.refDescription || 'Reference of the entry on board'">
+            {{ scheduler.refLabel || 'Ref' }}
+          </th>
+          <th
+            class="help"
+            matTooltip="Latest information about the entry, with its source: GROUND (user action or sync), REALTIME or DUMP (telemetry received live or dumped after LOS), READBACK (on-board schedule report)">
+            Last update
+          </th>
+          <th></th>
+        </tr>
+        @for (entry of entries$ | async; track entry.id) {
+          <tr
+            [id]="'entry-' + entry.id"
+            [class.delete-pending]="entry.intent === 'DELETE_PENDING'"
+            [class.deleted]="entry.intent === 'DELETED'">
+            <td style="white-space: nowrap">{{ entry.releaseTime | datetime }}</td>
+            <td>
+              {{ entry.command }}
+              @if (hasValues(entry.args)) {
+                <div class="assignments" [title]="formatValues(entry.args)">
+                  {{ formatValues(entry.args, 4) }}
+                </div>
+              }
+              @let opts = effectiveOptions(entry);
+              @if (opts.length) {
+                <div class="assignments">
+                  @for (o of opts; track o.name; let last = $last) {
+                    <span
+                      [class.default]="o.isDefault"
+                      [title]="o.isDefault ? 'default value' : ''">
+                      {{ o.name }}: {{ o.value }}{{ last ? '' : ',' }}
+                    </span>
+                  }
+                </div>
+              }
+              @if (entry.description) {
+                <div class="hint">{{ entry.description }}</div>
+              }
+            </td>
+            <td>
+              @let colors = stateColors(entry);
+              <span
+                class="state"
+                [style.background-color]="colors.background"
+                [style.color]="colors.foreground">
+                {{ entry.state }}
+              </span>
+              @if (entry.intent === 'DELETE_PENDING') {
+                <mat-icon
+                  class="intent-icon"
+                  matTooltip="Deleted on the ground: will be removed from the on-board schedule at the next sync">
+                  delete
+                </mat-icon>
+              } @else if (entry.intent === 'DELETED') {
+                <span class="hint">deleted</span>
+              }
+              @if (pendingFor(entry); as pending) {
+                <mat-icon class="pending-row-icon" [matTooltip]="'Next sync: ' + pending">
+                  pending_actions
+                </mat-icon>
+              }
+            </td>
+            <td>{{ entry.ref || '-' }}</td>
+            <td class="last-update">
+              @if (lastRecord(entry); as ev) {
+                {{ ev.message }}
+                <div class="hint">{{ ev.source }} &middot; {{ ev.time | datetime }}</div>
+              }
+            </td>
+            <td style="text-align: right; white-space: nowrap">
+              <ya-icon-action icon="list" matTooltip="Show the history of the entry: state changes, uploads and telemetry reports" (click)="toggleDetails(entry)" />
+              @if (canEdit(entry)) {
+                <ya-icon-action
+                  icon="edit"
+                  matTooltip="Change the entry (only possible while it is not on board)"
+                  (click)="editEntry(entry)" />
+              }
+              @if (canReplace(entry)) {
+                <ya-icon-action
+                  icon="swap_horiz"
+                  matTooltip="Replace the entry by a new one. The current one is removed from the on-board schedule at the next sync."
+                  (click)="editEntry(entry, true)" />
+              }
+              @if (canDelete(entry)) {
+                <ya-icon-action
+                  icon="delete"
+                  matTooltip="Delete the entry. If it is on board, it is removed from the on-board schedule at the next sync."
+                  (click)="deleteEntry(entry)" />
+              }
+            </td>
+          </tr>
+          @if ((expanded$ | async)?.id === entry.id) {
+            <tr>
+              <td colspan="6" class="details">
+                @let details = expanded$ | async;
+                @if (hasValues(details?.args)) {
+                  <h4>Arguments</h4>
+                  <dl class="values">
+                    @for (kv of entries(details?.args); track kv[0]) {
+                      <dt>{{ kv[0] }}</dt>
+                      <dd>{{ formatValue(kv[1]) }}</dd>
+                    }
+                  </dl>
+                }
+                @if (hasValues(details?.options)) {
+                  <h4>Options</h4>
+                  <dl class="values">
+                    @for (kv of entries(details?.options); track kv[0]) {
+                      <dt>{{ kv[0] }}</dt>
+                      <dd>{{ formatValue(kv[1]) }}</dd>
+                    }
+                  </dl>
+                }
+                <h4>History</h4>
+                <table yaDataTable style="width: 100%">
+                  <tr>
+                    <th class="help" matTooltip="Time of the event (on-board time for telemetry)">
+                      Time
+                    </th>
+                    <th class="help" matTooltip="Time the information reached the ground">
+                      Received
+                    </th>
+                    <th
+                      class="help"
+                      matTooltip="GROUND (user action or sync), REALTIME, DUMP (recorded on board and dumped) or READBACK">
+                      Source
+                    </th>
+                    <th class="help" matTooltip="State the entry moved to, if any">
+                      State
+                    </th>
+                    <th>Message</th>
+                  </tr>
+                  @for (ev of details?.history; track $index) {
+                    <tr>
+                      <td>{{ ev.time | datetime }}</td>
+                      <td>{{ ev.receptionTime | datetime }}</td>
+                      <td>{{ ev.source }}</td>
+                      <td>{{ ev.state || '-' }}</td>
+                      <td>{{ ev.message || '-' }}</td>
+                    </tr>
+                  }
+                </table>
+                @if (details?.uploads?.length) {
+                  <p class="hint">
+                    Uploads (command history ids):
+                    @for (u of details?.uploads; track u.commandId) {
+                      {{ u.commandId }} (rev {{ u.revision }}, {{ scheduler.refLabel || 'ref' }} {{ u.ref || '-' }})&nbsp;
+                    }
+                  </p>
+                }
+              </td>
+            </tr>
+          }
+        } @empty {
+          <tr>
+            <td colspan="6">No entries</td>
+          </tr>
+        }
+      </table>
+
+      @if (syncResult$ | async; as result) {
+        <h3>
+          {{ result.type === 'READ_BACK' ? 'Last read back' : 'Last sync' }}: {{ result.status }}
+          <span class="hint">{{ result.start | datetime }} by {{ result.user }}</span>
+        </h3>
+        @if (result.failureReason) {
+          <p class="error">{{ result.failureReason }}</p>
+        }
+        @if (result.steps?.length) {
+          <table yaDataTable style="width: 100%">
+            <tr>
+              <th>Step</th>
+              <th>Result</th>
+            </tr>
+            @for (step of result.steps; track $index) {
+              <tr>
+                <td>{{ step.description }}</td>
+                <td>{{ step.error ? 'ERROR: ' + step.error : step.done ? 'done' : '-' }}</td>
+              </tr>
+            }
+          </table>
+        } @else if (result.type === 'SYNC') {
+          <p class="hint">Nothing was changed on board.</p>
+        }
+        @for (w of result.warnings; track $index) {
+          <p class="warning">{{ w }}</p>
+        }
+        @if (result.foreignItems?.length) {
+          <p>Items on board that are not in the ground plan:</p>
+          <ul>
+            @for (f of result.foreignItems; track f.ref) {
+              <li>{{ f.ref }} at {{ f.releaseTime | datetime }} {{ f.description }}</li>
+            }
+          </ul>
+        }
+      }
+    }
+  </ya-panel>
+</ya-instance-page>

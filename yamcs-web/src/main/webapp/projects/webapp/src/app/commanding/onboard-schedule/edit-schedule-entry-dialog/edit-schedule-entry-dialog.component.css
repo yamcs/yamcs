@@ -1,0 +1,73 @@
+::ng-deep .mat-mdc-dialog-container {
+  border-radius: 0;
+  position: relative;
+}
+
+.wrapper {
+  position: relative;
+  height: calc(100% - 48px);
+  overflow: auto;
+  font:
+    400 12px / 20px Roboto,
+    sans-serif;
+}
+
+.command-table-wrapper {
+  position: absolute;
+  overflow: auto;
+  /* 24 + 32 */
+  top: 56px;
+  bottom: 1em;
+  left: 0;
+  right: 0;
+}
+
+.command-detail {
+  max-width: 600px;
+}
+
+.footer {
+  position: absolute;
+  bottom: 0;
+  height: 64px;
+  left: 0;
+  right: 0;
+  border-top: 1px solid #d3d3d3;
+}
+
+.disabled .label {
+  opacity: 0.6;
+}
+
+div.names {
+  display: flex;
+}
+
+div.names > div {
+  padding-right: 25px;
+}
+
+div.names > div:not(:first-child) {
+  padding-left: 25px;
+  border-left: 1px solid rgba(0, 0, 0, 0.1);
+}
+
+div.names h2 {
+  margin: 0;
+}
+
+div.names ::ng-deep .text-action {
+  line-height: 0;
+}
+
+.hint {
+  color: var(--y-foreground-muted, #888);
+  font-size: 11px;
+}
+
+.replace-note {
+  padding: 8px 12px;
+  margin: 0 0 12px 0;
+  border-left: 3px solid #1e88e5;
+  background-color: rgba(30, 136, 229, 0.08);
+}

@@ -11,6 +11,7 @@ import {
 import { BehaviorSubject, Subscription } from 'rxjs';
 import { EditCommandBandComponent } from '../band-forms/edit-command-band.component';
 import { EditItemBandComponent } from '../band-forms/edit-item-band.component';
+import { EditOnboardScheduleBandComponent } from '../band-forms/edit-onboard-schedule-band.component';
 import { EditParameterPlotComponent } from '../band-forms/edit-parameter-plot.component';
 import { EditParameterStatesComponent } from '../band-forms/edit-parameter-states.component';
 import { EditSpacerComponent } from '../band-forms/edit-spacer.component';
@@ -23,6 +24,7 @@ import { removeUnsetProperties } from '../bands/properties';
   imports: [
     EditCommandBandComponent,
     EditItemBandComponent,
+    EditOnboardScheduleBandComponent,
     EditParameterPlotComponent,
     EditParameterStatesComponent,
     EditSpacerComponent,

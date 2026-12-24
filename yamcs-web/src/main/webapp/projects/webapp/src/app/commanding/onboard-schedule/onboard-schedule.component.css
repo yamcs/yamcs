@@ -1,0 +1,143 @@
+.hint {
+  color: var(--y-foreground-muted, #888);
+  font-size: 11px;
+}
+
+.state {
+  padding: 1px 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+tr.deleted td {
+  opacity: 0.5;
+}
+
+tr.delete-pending td {
+  opacity: 0.6;
+}
+
+tr.delete-pending td:nth-child(2) {
+  text-decoration: line-through;
+}
+
+.intent-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  color: #c62828;
+  margin-left: 4px;
+}
+
+td.details {
+  padding: 8px 24px 16px 24px;
+}
+
+.error {
+  color: #c62828;
+}
+
+.warning {
+  color: #8a6d3b;
+}
+
+ya-text-action.active {
+  font-weight: bold;
+}
+
+td.last-update {
+  min-width: 180px;
+}
+
+.assignments {
+  font-family: var(--y-font-family-monospace, monospace);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+td.details h4 {
+  margin: 8px 0 4px 0;
+}
+
+dl.values {
+  display: grid;
+  grid-template-columns: max-content auto;
+  column-gap: 16px;
+  row-gap: 2px;
+  margin: 0 0 8px 0;
+  font-size: 12px;
+}
+
+dl.values dt {
+  color: var(--y-foreground-muted, #888);
+}
+
+dl.values dd {
+  margin: 0;
+  font-family: var(--y-font-family-monospace, monospace);
+  word-break: break-all;
+}
+
+.assignments .default {
+  color: var(--y-foreground-muted, #888);
+}
+
+th.help {
+  cursor: help;
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}
+
+.pending {
+  margin: 8px 0 12px 0;
+  padding: 8px 12px;
+  border-left: 3px solid #1e88e5;
+  background-color: rgba(30, 136, 229, 0.08);
+}
+
+.pending.none {
+  border-left-color: #2e7d32;
+  background-color: rgba(46, 125, 50, 0.06);
+}
+
+.pending ul {
+  margin: 4px 0 0 0;
+  padding-left: 28px;
+}
+
+.pending-title {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.pending-title .pending-icon {
+  margin-right: 0;
+}
+
+.pending-icon {
+  font-size: 18px;
+  width: 18px;
+  height: 18px;
+  vertical-align: middle;
+  margin-right: 4px;
+}
+
+.pending-row-icon {
+  font-size: 16px;
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+  margin-left: 4px;
+  color: #1e88e5;
+}

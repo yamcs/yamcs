@@ -55,4 +55,15 @@
       <div class="card-preview" #commandBand></div>
     </div>
   </a>
+  @if (hasOnboardScheduler()) {
+    <a class="band-type" (click)="onSelect.emit('ONBOARD_SCHEDULE_BAND')">
+      <div class="card">
+        <div class="card-title">On-board schedule</div>
+        <div class="card-content">
+          Display the commands of an on-board schedule, with their state.
+        </div>
+        <div class="card-preview" #onboardSchedule></div>
+      </div>
+    </a>
+  }
 </div>

@@ -11,6 +11,8 @@
           <app-edit-time-ruler [form]="form" [band]="band" />
         } @else if (band.type === "COMMAND_BAND") {
           <app-edit-command-band [form]="form" [band]="band" />
+        } @else if (band.type === "ONBOARD_SCHEDULE_BAND") {
+          <app-edit-onboard-schedule-band [form]="form" [band]="band" />
         } @else if (band.type === "PARAMETER_PLOT") {
           <app-edit-parameter-plot [form]="form" [band]="band" />
         } @else if (band.type === "PARAMETER_STATES") {
