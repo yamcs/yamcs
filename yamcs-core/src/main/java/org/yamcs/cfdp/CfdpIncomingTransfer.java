@@ -313,7 +313,8 @@ public class CfdpIncomingTransfer extends OngoingCfdpTransfer {
             log.trace("{}", StringConverter.arrayToHexString(packet.toByteArray(), true));
         }
 
-        if (inTxState == InTxState.RECEIVING_DATA) {
+        // the inactivity timer does not run while suspended; it is restarted in resume()
+        if (inTxState == InTxState.RECEIVING_DATA && !suspended) {
             rescheduleInactivityTimer();
         }
 

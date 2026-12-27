@@ -443,6 +443,43 @@ public class CfdpRestartIntegrationTest {
         assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
     }
 
+    /**
+     * yamcs/yamcs#1227: data received while suspended does not restart the inactivity timer.
+     */
+    @Test
+    public void testDataWhileSuspendedNoInactivity() throws Exception {
+        startService(false, Map.of("inactivityTimeout", 500));
+        int seq = ++seqNum;
+        byte[] data = randomData(5000);
+        String objName = uniqueName("suspended-inactivity");
+        CfdpHeader hdr = header(seq, true, true);
+
+        send(new MetadataPacket(false, ChecksumType.MODULAR, data.length, "src8", objName, null, hdr.copy(true)));
+        sendData(hdr, data, 0, 2000);
+        sync();
+        CfdpIncomingTransfer trsf = (CfdpIncomingTransfer) service.getCfdpTransfer(hdr.getTransactionId());
+        service.pause(trsf);
+        waitForState(trsf, TransferState.PAUSED);
+
+        sendData(hdr, data, 2000, 3000);
+        Thread.sleep(1200);
+        assertEquals(TransferState.PAUSED, trsf.getTransferState());
+        outPdus.clear();
+
+        // the transfer continues, it is not cancelled because of the inactivity
+        service.resume(trsf);
+        NakPacket nak = waitFor(NakPacket.class);
+        assertEquals(List.of("3000-5000"), nak.getSegmentRequests().stream().map(SegmentRequest::toString).toList());
+        sendData(hdr, data, 3000, data.length);
+        send(new EofPacket(ConditionCode.NO_ERROR, ModularChecksumCalculator.calculateChecksum(data), data.length,
+                null, hdr.copy(true)));
+        FinishedPacket fin = waitFor(FinishedPacket.class);
+        assertEquals(ConditionCode.NO_ERROR, fin.getConditionCode());
+        sendFinAck(hdr);
+        waitForState(trsf, TransferState.COMPLETED);
+        assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
+    }
+
     @Test
     public void testUnrestorableTransfer() throws Exception {
         // a transfer whose state is corrupted
