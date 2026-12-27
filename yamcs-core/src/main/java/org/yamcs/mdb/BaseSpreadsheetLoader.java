@@ -14,7 +14,6 @@ import org.yamcs.ConfigurationException;
 import org.yamcs.mdb.ConditionParser.ParameterReferenceFactory;
 import org.yamcs.xtce.SpaceSystem;
 import org.yamcs.xtce.ValueEnumeration;
-import org.yamcs.xtce.util.NameReference;
 import org.yamcs.xtce.util.ParameterReference;
 
 import jxl.Cell;
@@ -363,7 +362,7 @@ public abstract class BaseSpreadsheetLoader extends AbstractFileLoader {
         SpaceSystem spaceSystem;
 
         @Override
-        public NameReference getReference(String pname) {
+        public ParameterReference getReference(String pname) {
             return getParameterReference(spaceSystem, pname);
         }
 
