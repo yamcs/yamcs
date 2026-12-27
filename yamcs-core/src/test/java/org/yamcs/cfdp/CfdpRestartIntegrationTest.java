@@ -518,6 +518,65 @@ public class CfdpRestartIntegrationTest {
         assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
     }
 
+    /**
+     * yamcs/yamcs#1231: a cancelled transfer which waits for the ACK of the Finished PDU is suspended and resumed.
+     */
+    @Test
+    public void testResumeWhileCancelling() throws Exception {
+        startService(false);
+        int seq = ++seqNum;
+        byte[] data = randomData(5000);
+        CfdpHeader hdr = header(seq, true, true);
+
+        send(new MetadataPacket(false, ChecksumType.MODULAR, data.length, "src10", uniqueName("resume-cancelling"),
+                null, hdr.copy(true)));
+        sendData(hdr, data, 0, 2000);
+        sync();
+        CfdpIncomingTransfer trsf = (CfdpIncomingTransfer) service.getCfdpTransfer(hdr.getTransactionId());
+        service.cancel(trsf);
+        waitForState(trsf, TransferState.CANCELLING);
+        waitFor(FinishedPacket.class);
+        service.pause(trsf);
+        waitForState(trsf, TransferState.PAUSED);
+        outPdus.clear();
+
+        service.resume(trsf);
+        FinishedPacket fin = waitFor(FinishedPacket.class);
+        assertEquals(ConditionCode.CANCEL_REQUEST_RECEIVED, fin.getConditionCode());
+        sync();
+        assertEquals(TransferState.CANCELLING, trsf.getTransferState());
+        sendFinAck(hdr);
+        waitForState(trsf, TransferState.FAILED);
+    }
+
+    /**
+     * A class 1 transfer whose EOF is received while suspended is completed by resuming it.
+     */
+    @Test
+    public void testClass1CompletedOnResume() throws Exception {
+        startService(false);
+        int seq = ++seqNum;
+        byte[] data = randomData(3000);
+        String objName = uniqueName("class1-resume");
+        CfdpHeader hdr = header(seq, true, false);
+
+        send(new MetadataPacket(false, ChecksumType.MODULAR, data.length, "src11", objName, null, hdr.copy(true)));
+        sendData(hdr, data, 0, data.length);
+        sync();
+        CfdpIncomingTransfer trsf = (CfdpIncomingTransfer) service.getCfdpTransfer(hdr.getTransactionId());
+        service.pause(trsf);
+        waitForState(trsf, TransferState.PAUSED);
+        send(new EofPacket(ConditionCode.NO_ERROR, ModularChecksumCalculator.calculateChecksum(data), data.length,
+                null, hdr.copy(true)));
+        sync();
+        assertEquals(TransferState.PAUSED, trsf.getTransferState());
+
+        service.resume(trsf);
+        sync();
+        assertEquals(TransferState.COMPLETED, trsf.getTransferState());
+        assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
+    }
+
     @Test
     public void testUnrestorableTransfer() throws Exception {
         // a transfer whose state is corrupted

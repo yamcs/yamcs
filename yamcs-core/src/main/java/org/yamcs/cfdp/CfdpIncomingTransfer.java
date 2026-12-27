@@ -713,6 +713,10 @@ public class CfdpIncomingTransfer extends OngoingCfdpTransfer {
         log.info("TXID{} resuming transfer", cfdpTransactionId);
 
         sendInfoEvent(ETYPE_TRANSFER_RESUMED, "transfer resumed");
+        // set the state first: the calls below may change it (file completed, checksum failure, NAK limit reached)
+        boolean cancelling = inTxState == InTxState.FIN && finPacket.getConditionCode() != ConditionCode.NO_ERROR;
+        changeState(cancelling ? TransferState.CANCELLING : TransferState.RUNNING);
+
         if (inTxState == InTxState.RECEIVING_DATA) {
             // the inactivity timer has been cancelled when the transfer was suspended; restart it so the transfer
             // does not stay running indefinitely if nothing is received anymore.
@@ -727,14 +731,13 @@ public class CfdpIncomingTransfer extends OngoingCfdpTransfer {
             sendFin();
         }
 
-        if (!acknowledged && inTxState == InTxState.RECEIVING_DATA) {
+        if (!acknowledged && inTxState == InTxState.RECEIVING_DATA && !suspended) {
             // start the checkTimer
             checkTimer.start(this::checkFileComplete, () -> {
                 log.warn("TXID{} check limit reached", cfdpTransactionId);
                 handleFault(ConditionCode.CHECK_LIMIT_REACHED);
             });
         }
-        changeState(TransferState.RUNNING);
     }
 
     @Override
