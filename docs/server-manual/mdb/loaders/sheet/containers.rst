@@ -29,6 +29,8 @@ These are the column names:
     * Condition list: ``Parameter==value;Parameter2==value2``. All conditions must be true.
     * Boolean condition: ``&(epx1;exp2;...;expn)`` for an AND expression, or ``|(exp1;exp2;...;expn)`` for an OR expression. Nested expressions are either other boolean conditions or a simple condition.
 
+    A member of an aggregate parameter, or an element of an array parameter, can be referenced by its path. For example: ``header.apid==5`` or ``header/apid==5``.
+
     Currently the only supported conditions are on the parameters of the parent container. This cover the usual case where the parent defines a header and the inheritance condition is based on parameters from the header.
 
 ``flags``

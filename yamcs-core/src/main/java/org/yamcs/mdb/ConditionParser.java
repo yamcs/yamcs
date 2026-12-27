@@ -15,9 +15,8 @@ import org.yamcs.xtce.ExpressionList;
 import org.yamcs.xtce.MatchCriteria;
 import org.yamcs.xtce.ORedConditions;
 import org.yamcs.xtce.OperatorType;
-import org.yamcs.xtce.Parameter;
 import org.yamcs.xtce.ParameterInstanceRef;
-import org.yamcs.xtce.util.NameReference;
+import org.yamcs.xtce.util.ParameterReference;
 
 /**
  * used by the SpreadsheetLoader to parse conditions
@@ -66,7 +65,8 @@ public class ConditionParser {
      * <li>$other_parametername
      * </ul>
      *
-     * parametername can be suffixed with .raw
+     * parametername can refer to a member of an aggregate or array parameter (for example header.apid), and can be
+     * suffixed with .raw
      *
      * Top level expression can be in the form epx1;exp2;...;expn which will be transformed into
      * &amp;(epx1;exp2;...;expn) for compatibility with the previously implemented Comparison
@@ -199,15 +199,17 @@ public class ConditionParser {
         }
 
         if (rParamRef != null) {
-            NameReference pref = prefFactory.getReference(rParamName);
-            pref.addResolvedAction(nd -> {
-                rParamRef.setParameter((Parameter) nd);
+            ParameterReference pref = prefFactory.getReference(rParamName);
+            pref.addResolvedAction((p, path) -> {
+                rParamRef.setParameter(p);
+                rParamRef.setMemberPath(path);
             });
         }
 
-        NameReference pref = prefFactory.getReference(lParamName);
-        pref.addResolvedAction(nd -> {
-            lParamRef.setParameter((Parameter) nd);
+        ParameterReference pref = prefFactory.getReference(lParamName);
+        pref.addResolvedAction((p, path) -> {
+            lParamRef.setParameter(p);
+            lParamRef.setMemberPath(path);
             cond.validateValueType();
         });
 
@@ -222,16 +224,9 @@ public class ConditionParser {
         }
         String pname = m.group(1).trim();
         boolean useCalibrated = true;
-        int idx = pname.indexOf('.');
-        if (idx != -1) {
-            String t = pname.substring(idx + 1);
-            if ("raw".equals(t)) {
-                pname = pname.substring(0, idx);
-                useCalibrated = false;
-            } else {
-                throw new ParseException("Cannot parse parameter for comparison '" + pname
-                        + "'. Use parameterName or parameterName.raw", 0);
-            }
+        if (pname.endsWith(".raw")) {
+            pname = pname.substring(0, pname.length() - 4);
+            useCalibrated = false;
         }
 
         String op = m.group(2);
@@ -259,9 +254,10 @@ public class ConditionParser {
         final ParameterInstanceRef pInstRef = new ParameterInstanceRef(useCalibrated);
         final Comparison ucomp = new Comparison(pInstRef, value, opType);
 
-        NameReference pref = prefFactory.getReference(pname);
-        pref.addResolvedAction(nd -> {
-            pInstRef.setParameter((Parameter) nd);
+        ParameterReference pref = prefFactory.getReference(pname);
+        pref.addResolvedAction((p, path) -> {
+            pInstRef.setParameter(p);
+            pInstRef.setMemberPath(path);
             ucomp.validateValueType();
         });
 
@@ -269,6 +265,6 @@ public class ConditionParser {
     }
 
     public interface ParameterReferenceFactory {
-        NameReference getReference(String pname);
+        ParameterReference getReference(String pname);
     }
 }

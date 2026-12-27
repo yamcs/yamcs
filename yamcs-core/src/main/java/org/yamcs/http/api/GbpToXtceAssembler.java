@@ -40,6 +40,7 @@ import org.yamcs.xtce.SplinePoint;
 import org.yamcs.mdb.Mdb;
 import org.yamcs.xtce.util.DoubleRange;
 import org.yamcs.xtce.util.NameReference;
+import org.yamcs.xtce.util.ParameterReference;
 
 public class GbpToXtceAssembler {
 
@@ -344,7 +345,7 @@ public class GbpToXtceAssembler {
             } else {
                 p = mdb.getParameter(spaceSystemName + "/" + pname);
             }
-            NameReference nr = new NameReference(pname, NameReference.Type.PARAMETER);
+            ParameterReference nr = new ParameterReference(pname);
             if (p != null) {
                 nr.resolved(p);
             } else {
