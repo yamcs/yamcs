@@ -43,10 +43,15 @@ import org.yamcs.events.EventProducer;
 import org.yamcs.events.EventProducerFactory;
 import org.yamcs.filetransfer.FileTransfer;
 import org.yamcs.filetransfer.TransferMonitor;
+import org.yamcs.http.HttpServer;
+import org.yamcs.http.audit.AuditRecord;
+import org.yamcs.http.audit.AuditRecordFilter;
+import org.yamcs.http.audit.AuditRecordListener;
 import org.yamcs.protobuf.TransferInfo;
 import org.yamcs.protobuf.TransferState;
 import org.yamcs.utils.FileUtils;
 import org.yamcs.utils.TimeEncoding;
+import org.yamcs.utils.TimeInterval;
 import org.yamcs.yarch.Stream;
 import org.yamcs.yarch.Tuple;
 import org.yamcs.yarch.YarchDatabase;
@@ -364,6 +369,53 @@ public class CfdpDownlinkIntegrationTest {
 
     // this is the configuration of the sender
     // the receiver is in the src/test/resources/cfdp/yamcs.cfdp-test-inst.yaml
+    @Test
+    public void testAuditRecordWithoutMetadata() throws Exception {
+        // the object name comes with the metadata, which has not been received
+        CfdpHeader header = new CfdpHeader(false, true, true, false, 2, 3, 15, 12, ++seqNum);
+        FileDataPacket fdp = new FileDataPacket(new byte[10], 0, header);
+        cfdpIn.emitTuple(fdp.toTuple(header.getTransactionId(), TimeEncoding.getWallclockTime()));
+        synchWithExecutors(1);
+
+        long id = getTransfer(seqNum).getId();
+        cfdpClient.pause(id).get();
+        expectAuditRecord("Pausing download with id " + id);
+        cfdpClient.resume(id).get();
+        expectAuditRecord("Resuming download with id " + id);
+        cfdpClient.cancel(id).get();
+        expectAuditRecord("Cancelling download with id " + id);
+    }
+
+    private void expectAuditRecord(String summary) throws Exception {
+        var auditLog = YamcsServer.getServer().getGlobalService(HttpServer.class).getAuditLog();
+        List<String> summaries = new ArrayList<>();
+        // the record is written after the client has got its answer
+        for (int i = 0; i < 50 && !summaries.contains(summary); i++) {
+            Thread.sleep(100);
+            summaries.clear();
+            var done = new CompletableFuture<Void>();
+            auditLog.listRecords(yamcsInstance, 100, null, new AuditRecordFilter(new TimeInterval()),
+                    new AuditRecordListener() {
+                        @Override
+                        public void next(AuditRecord record) {
+                            summaries.add(record.summary);
+                        }
+
+                        @Override
+                        public void complete(String token) {
+                            done.complete(null);
+                        }
+
+                        @Override
+                        public void completeExceptionally(Throwable t) {
+                            done.completeExceptionally(t);
+                        }
+                    });
+            done.get();
+        }
+        assertTrue(summaries.contains(summary), "No audit record '" + summary + "' in " + summaries);
+    }
+
     private YConfiguration getConfig() {
         Map<String, Object> m = new HashMap<>();
         m.put("inactivityTimeout", 10000);

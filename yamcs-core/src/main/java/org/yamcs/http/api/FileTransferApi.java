@@ -262,20 +262,7 @@ public class FileTransferApi extends AbstractFileTransferApi<Context> {
         }
         observer.complete(Empty.getDefaultInstance());
 
-        if (transaction.getDirection() == TransferDirection.UPLOAD) {
-            var auditMessage = new StringBuilder("Pausing upload of ")
-                    .append(ObjectId.of(transaction.getBucketName(), transaction.getObjectName()))
-                    .append(" to '")
-                    .append(transaction.getRemotePath())
-                    .append("'");
-            auditLog.addRecord(ctx, request, auditMessage.toString());
-        } else if (transaction.getDirection() == TransferDirection.DOWNLOAD) {
-            var auditMessage = new StringBuilder("Pausing download of '")
-                    .append(transaction.getRemotePath())
-                    .append("' to ")
-                    .append(ObjectId.of(transaction.getBucketName(), transaction.getObjectName()));
-            auditLog.addRecord(ctx, request, auditMessage.toString());
-        }
+        auditLog.addRecord(ctx, request, "Pausing " + describe(transaction));
     }
 
     @Override
@@ -292,20 +279,7 @@ public class FileTransferApi extends AbstractFileTransferApi<Context> {
         }
         observer.complete(Empty.getDefaultInstance());
 
-        if (transaction.getDirection() == TransferDirection.UPLOAD) {
-            var auditMessage = new StringBuilder("Cancelling upload of ")
-                    .append(ObjectId.of(transaction.getBucketName(), transaction.getObjectName()))
-                    .append(" to '")
-                    .append(transaction.getRemotePath())
-                    .append("'");
-            auditLog.addRecord(ctx, request, auditMessage.toString());
-        } else if (transaction.getDirection() == TransferDirection.DOWNLOAD) {
-            var auditMessage = new StringBuilder("Cancelling download of '")
-                    .append(transaction.getRemotePath())
-                    .append("' to ")
-                    .append(ObjectId.of(transaction.getBucketName(), transaction.getObjectName()));
-            auditLog.addRecord(ctx, request, auditMessage.toString());
-        }
+        auditLog.addRecord(ctx, request, "Cancelling " + describe(transaction));
     }
 
     @Override
@@ -322,20 +296,29 @@ public class FileTransferApi extends AbstractFileTransferApi<Context> {
         }
         observer.complete(Empty.getDefaultInstance());
 
-        if (transaction.getDirection() == TransferDirection.UPLOAD) {
-            var auditMessage = new StringBuilder("Resuming upload of ")
-                    .append(ObjectId.of(transaction.getBucketName(), transaction.getObjectName()))
-                    .append(" to '")
-                    .append(transaction.getRemotePath())
-                    .append("'");
-            auditLog.addRecord(ctx, request, auditMessage.toString());
-        } else if (transaction.getDirection() == TransferDirection.DOWNLOAD) {
-            var auditMessage = new StringBuilder("Resuming download of '")
-                    .append(transaction.getRemotePath())
-                    .append("' to ")
-                    .append(ObjectId.of(transaction.getBucketName(), transaction.getObjectName()));
-            auditLog.addRecord(ctx, request, auditMessage.toString());
+        auditLog.addRecord(ctx, request, "Resuming " + describe(transaction));
+    }
+
+    /** Text for the audit log. A CFDP transfer may have no object name or remote path. */
+    private static String describe(FileTransfer transfer) {
+        boolean upload = transfer.getDirection() == TransferDirection.UPLOAD;
+        String local = transfer.getBucketName() == null || transfer.getObjectName() == null ? null
+                : ObjectId.of(transfer.getBucketName(), transfer.getObjectName()).toString();
+        String remote = transfer.getRemotePath() == null ? null : "'" + transfer.getRemotePath() + "'";
+        String source = upload ? local : remote;
+        String destination = upload ? remote : local;
+
+        var text = new StringBuilder(upload ? "upload" : "download");
+        if (source == null || destination == null) {
+            text.append(" with id ").append(transfer.getId());
         }
+        if (source != null) {
+            text.append(" of ").append(source);
+        }
+        if (destination != null) {
+            text.append(" to ").append(destination);
+        }
+        return text.toString();
     }
 
     @Override
