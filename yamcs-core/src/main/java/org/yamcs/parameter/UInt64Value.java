@@ -21,11 +21,11 @@ public class UInt64Value extends Value {
 
     @Override
     public long toLong() {
-        if (v < 0) {
+        if (v >= 0) {
             return v;
         } else {
             throw new UnsupportedOperationException(
-                    "Cannot use convert value " + Long.toUnsignedString(v) + " to signed long");
+                    "Cannot convert value " + Long.toUnsignedString(v) + " to signed long");
         }
     }
 
