@@ -63,11 +63,11 @@ public class Comparison implements MatchCriteria {
         boolean useCalibratedValue = ref.useCalibratedValue;
         DataType dtype = ref.getDataType();
 
-        if (dtype instanceof AggregateDataType) {
-            if (ref.getMemberPath() == null) {
-                throw new IllegalArgumentException(
-                        "Reference to an aggregate parameter type " + dtype.getName() + " without speciyfing the path");
-            }
+        if (dtype instanceof AggregateDataType && ref.getMemberPath() == null) {
+            throw new IllegalArgumentException(
+                    "Reference to an aggregate parameter type " + dtype.getName() + " without speciyfing the path");
+        }
+        if (dtype != null && ref.getMemberPath() != null) {
             DataType dtype1 = DataTypeUtil.getMemberType(dtype, ref.getMemberPath());
             if (dtype1 == null) {
                 throw new IllegalArgumentException("reference " + PathElement.pathToString(ref.getMemberPath())

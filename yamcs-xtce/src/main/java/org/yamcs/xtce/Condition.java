@@ -3,6 +3,8 @@ package org.yamcs.xtce;
 import java.util.HashSet;
 import java.util.Set;
 
+import org.yamcs.xtce.util.DataTypeUtil;
+
 /**
  * The Condition is XTCE overlaps with the Comparison. Condition allows two operands to be Parameters
  * 
@@ -45,6 +47,14 @@ public class Condition implements BooleanExpression {
     public void validateValueType() {
         if (rightValue != null) {
             DataType ptype = leftRef.getDataType();
+            if (ptype != null && leftRef.getMemberPath() != null) {
+                DataType memberType = DataTypeUtil.getMemberType(ptype, leftRef.getMemberPath());
+                if (memberType == null) {
+                    throw new IllegalArgumentException("reference " + PathElement.pathToString(leftRef.getMemberPath())
+                            + " points to a nonexistent member inside the parameter type " + ptype.getName());
+                }
+                ptype = memberType;
+            }
             if (ptype != null) {
                 if (leftRef.useCalibratedValue()) {
                     ptype.convertType(rightValue);
