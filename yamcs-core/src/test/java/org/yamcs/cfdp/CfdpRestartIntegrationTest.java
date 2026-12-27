@@ -480,6 +480,44 @@ public class CfdpRestartIntegrationTest {
         assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
     }
 
+    /**
+     * yamcs/yamcs#1228: the last missing data is received while the transfer is suspended, after the EOF. The file
+     * is saved at once but the Finished PDU is only sent upon resuming.
+     */
+    @Test
+    public void testFileCompletedWhileSuspended() throws Exception {
+        startService(false);
+        int seq = ++seqNum;
+        byte[] data = randomData(3000);
+        String objName = uniqueName("completed-suspended");
+        CfdpHeader hdr = header(seq, true, true);
+
+        send(new MetadataPacket(false, ChecksumType.MODULAR, data.length, "src9", objName, null, hdr.copy(true)));
+        sendData(hdr, data, 0, 1000);
+        sendData(hdr, data, 2000, data.length);
+        send(new EofPacket(ConditionCode.NO_ERROR, ModularChecksumCalculator.calculateChecksum(data), data.length,
+                null, hdr.copy(true)));
+        sync();
+        CfdpIncomingTransfer trsf = (CfdpIncomingTransfer) service.getCfdpTransfer(hdr.getTransactionId());
+        service.pause(trsf);
+        waitForState(trsf, TransferState.PAUSED);
+        outPdus.clear();
+
+        sendData(hdr, data, 1000, 2000);
+        Thread.sleep(500);
+        // the file is saved, but no Finished PDU is sent while suspended
+        assertNull(outPdus.poll());
+        assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
+        assertEquals(TransferState.PAUSED, trsf.getTransferState());
+
+        service.resume(trsf);
+        FinishedPacket fin = waitFor(FinishedPacket.class);
+        assertEquals(ConditionCode.NO_ERROR, fin.getConditionCode());
+        sendFinAck(hdr);
+        waitForState(trsf, TransferState.COMPLETED);
+        assertArrayEquals(data, incomingBucket.getObjectAsync(objName).get());
+    }
+
     @Test
     public void testUnrestorableTransfer() throws Exception {
         // a transfer whose state is corrupted

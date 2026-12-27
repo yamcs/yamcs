@@ -559,7 +559,6 @@ public class CfdpIncomingTransfer extends OngoingCfdpTransfer {
         if (inTxState == InTxState.FIN) {
             throw new IllegalStateException("already in FINISHED state");
         }
-        assert (!suspended);
 
         log.debug("TXID{} finishing with code {}", cfdpTransactionId, code);
         cancelInactivityTimer();
@@ -575,7 +574,9 @@ public class CfdpIncomingTransfer extends OngoingCfdpTransfer {
             persistState();
         }
 
-        sendFin();
+        if (!suspended) {
+            sendFin();
+        } // else nothing is sent while suspended, resume() sends the Finished PDU
     }
 
     private void sendFin() {
