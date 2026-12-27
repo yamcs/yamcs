@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import org.yamcs.ConfigurationException;
 import org.yamcs.Processor;
@@ -47,6 +48,9 @@ public class CommandVerificationHandler implements CommandHistoryConsumer {
     private final Log log;
     private final List<Verifier> verifiers = Collections.synchronizedList(new ArrayList<>());
     AlgorithmExecutionContext algorithmCtx;
+    // true once start() has created all verifiers
+    private volatile boolean started;
+    private final AtomicBoolean stopped = new AtomicBoolean();
 
     public CommandVerificationHandler(CommandingManager commandingManager, ActiveCommand pc) {
         this.commandingManager = commandingManager;
@@ -67,6 +71,7 @@ public class CommandVerificationHandler implements CommandHistoryConsumer {
             CommandHistoryPublisher cmdHistPublisher = processor.getCommandHistoryPublisher();
             cmdVerifiers.forEach(cv -> cmdHistPublisher.publishAck(activeCommand.getCommandId(), getHistKey(cv),
                     processor.getCurrentTime(), AckStatus.DISABLED));
+            stop();
             return;
         }
 
@@ -118,6 +123,8 @@ public class CommandVerificationHandler implements CommandHistoryConsumer {
             }
             prevVerifier = verifier;
         }
+        started = true;
+        stopIfNothingPending();
     }
 
     /**
@@ -306,6 +313,29 @@ public class CommandVerificationHandler implements CommandHistoryConsumer {
             CheckWindow cw = v.nextVerifier.cv.getCheckWindow();
             scheduleVerifier(v.nextVerifier, cw.getTimeToStartChecking(), cw.getTimeToStopChecking());
         }
+        stopIfNothingPending();
+    }
+
+    /**
+     * Stops the verification when no verifier is running or can still start, whether or not one of them has completed
+     * the command.
+     */
+    private void stopIfNothingPending() {
+        if (!started) {
+            return;
+        }
+        synchronized (verifiers) {
+            Verifier prev = null;
+            for (Verifier v : verifiers) {
+                // a verifier that waits for the previous one only starts if that one succeeds
+                boolean canStart = prev == null || prev.nextVerifier != v || prev.state == State.OK;
+                if (v.state == State.RUNNING || (v.state == State.NEW && canStart)) {
+                    return;
+                }
+                prev = v;
+            }
+        }
+        stop();
     }
 
     private void skipOtherVerifiers(Verifier finished) {
@@ -343,6 +373,9 @@ public class CommandVerificationHandler implements CommandHistoryConsumer {
     }
 
     private void stop() {
+        if (!stopped.compareAndSet(false, true)) {
+            return;
+        }
         log.debug("{} command verification finished", activeCommand);
         processor.getCommandHistoryManager().unsubscribeCommand(activeCommand.getCommandId(), this);
         commandingManager.verificatonFinished(activeCommand);
