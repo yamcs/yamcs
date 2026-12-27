@@ -19,7 +19,7 @@ import org.yamcs.xtce.Parameter;
 import org.yamcs.xtce.ParameterInstanceRef;
 import org.yamcs.xtce.PathElement;
 import org.yamcs.xtce.util.DataTypeUtil;
-import org.yamcs.xtce.util.NameReference;
+import org.yamcs.xtce.util.ParameterReference;
 
 /**
  * Parses a boolean expression over parameters into an XTCE {@link BooleanExpression}.
@@ -94,7 +94,7 @@ public class ConditionExpressionParser {
     private BooleanExpression parseSpreadsheetSyntax(String expression) throws ParseException {
         var unresolved = new ArrayList<String>();
         var parser = new ConditionParser(name -> {
-            var nr = new NameReference(name, NameReference.Type.PARAMETER);
+            var nr = new ParameterReference(name);
             var p = mdb.getParameter(name);
             if (p != null) {
                 nr.resolved(p);
