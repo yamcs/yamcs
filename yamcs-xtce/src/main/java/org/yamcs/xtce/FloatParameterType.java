@@ -2,7 +2,6 @@ package org.yamcs.xtce;
 
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -51,15 +50,18 @@ public class FloatParameterType extends FloatDataType implements NumericParamete
 
     @Override
     public Set<Parameter> getDependentParameters() {
-        if (contextAlarmList == null) {
-            return (encoding != null) ? encoding.getDependentParameters() : Collections.emptySet();
-        }
-
         Set<Parameter> dependentParameters = new HashSet<>();
-        dependentParameters.addAll(encoding.getDependentParameters());
-
-        for (NumericContextAlarm nca : contextAlarmList) {
-            dependentParameters.addAll(nca.getContextMatch().getDependentParameters());
+        if (encoding != null) {
+            dependentParameters.addAll(encoding.getDependentParameters());
+        }
+        if (defaultAlarm != null) {
+            dependentParameters.addAll(defaultAlarm.getConditionParameters());
+        }
+        if (contextAlarmList != null) {
+            for (NumericContextAlarm nca : contextAlarmList) {
+                dependentParameters.addAll(nca.getContextMatch().getDependentParameters());
+                dependentParameters.addAll(nca.getConditionParameters());
+            }
         }
         return dependentParameters;
     }
