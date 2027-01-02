@@ -154,6 +154,13 @@ The other elements are supported one way or another, exceptions or changes from 
 * | StringParameterType
   | Alarms are not supported.
 
+* | AlarmConditions
+  | Supported for integer, float, enumerated and boolean parameters. If the conditions of several levels match, the highest level is used. If the alarm also defines ``StaticAlarmRanges`` or an ``EnumerationAlarmList``, the higher of the two results is used.
+  | The conditions are evaluated when the parameter with the alarm receives a new value, not when only another parameter used in the condition changes. If the condition uses the output of an algorithm, this is the output from before the current packet. Only the current value of a parameter can be used; ``instance`` is ignored. If the parameter occurs several times in a packet, all its values are checked against the last one.
+  | The value of a boolean parameter is compared with its string representation (``oneStringValue`` or ``zeroStringValue``). To compare with the raw value, use ``useCalibratedValue="false"``.
+  | When an alarm is overridden through the API, the conditions of the default alarm are kept, those of context alarms are not.
+  | ``CustomAlarm``, and ``CustomAlgorithm`` used as a condition, are not supported.
+
 
 .. rubric:: Commanding
 

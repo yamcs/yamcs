@@ -1,13 +1,15 @@
 package org.yamcs.xtce;
 
 import java.io.Serializable;
+import java.util.Collections;
+import java.util.Set;
 
 /**
  * Base type for alarms
  */
 public abstract class AlarmType implements Serializable {
 
-    private static final long serialVersionUID = 7443202826018275789L;
+    private static final long serialVersionUID = 7443202826018275790L;
     public static final AlarmReportType DEFAULT_REPORT_TYPE = AlarmReportType.ON_SEVERITY_CHANGE;
 
     private AlarmReportType reportType = DEFAULT_REPORT_TYPE; // When alarms should be reported (not in XTCE)
@@ -24,6 +26,20 @@ public abstract class AlarmType implements Serializable {
     // is back within limits in order to clear the alarm.
     // This can be seen as a generalisation of latching: latching = true <=> minConformance = Infinite
     private boolean latching;
+
+    private AlarmConditions alarmConditions;
+
+    public AlarmConditions getAlarmConditions() {
+        return alarmConditions;
+    }
+
+    public void setAlarmConditions(AlarmConditions alarmConditions) {
+        this.alarmConditions = alarmConditions;
+    }
+
+    Set<Parameter> getConditionParameters() {
+        return alarmConditions == null ? Collections.emptySet() : alarmConditions.getDependentParameters();
+    }
 
     public int getMinViolations() {
         return minViolations;

@@ -190,7 +190,8 @@ public class AlarmReporter extends AbstractProcessorService implements Processor
             } else if (pv.getRangeCondition() == RangeCondition.HIGH) {
                 message = "Parameter " + pv.getParameter().getQualifiedName() + " is too high";
             } else {
-                throw new IllegalStateException("Unexpected range condition: " + pv.getRangeCondition());
+                message = "Parameter " + pv.getParameter().getQualifiedName() + " is in alarm with value "
+                        + pv.getEngValue();
             }
 
             EventSeverity severity = getEventSeverity(pv.getMonitoringResult());

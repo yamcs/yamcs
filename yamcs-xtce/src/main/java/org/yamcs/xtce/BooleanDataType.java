@@ -68,7 +68,8 @@ public class BooleanDataType extends BaseDataType {
                 return Boolean.FALSE;
             } else {
                 throw new IllegalArgumentException(
-                        "Invalid initialValue, should be '" + oneStringValue + "' or '" + zeroStringValue + "'");
+                        "Invalid boolean value '" + stringValue + "', should be '" + oneStringValue + "' or '"
+                                + zeroStringValue + "'");
             }
         } else if (value instanceof Boolean) {
             return (Boolean) value;
