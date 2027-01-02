@@ -23,6 +23,7 @@ import org.yamcs.parameter.SystemParametersService;
 import org.yamcs.parameter.Value;
 import org.yamcs.protobuf.Yamcs;
 import org.yamcs.utils.TimeEncoding;
+import org.yamcs.xtce.AlarmType;
 import org.yamcs.xtce.BaseDataType;
 import org.yamcs.xtce.Calibrator;
 import org.yamcs.xtce.ContextCalibrator;
@@ -438,7 +439,15 @@ public class ProcessorData {
     }
 
     public void setDefaultNumericAlarm(Parameter p, NumericAlarm alarm) {
+        NumericParameterType ptype = (NumericParameterType) p.getParameterType();
+        keepAlarmConditions(ptype.getDefaultAlarm(), alarm);
         modifyNumericTypeOverride(p, b -> b.setDefaultAlarm(alarm));
+    }
+
+    private static void keepAlarmConditions(AlarmType mdbAlarm, AlarmType newAlarm) {
+        if (mdbAlarm != null && newAlarm != null) {
+            newAlarm.setAlarmConditions(mdbAlarm.getAlarmConditions());
+        }
     }
 
     public void setNumericContextAlarm(Parameter p, List<NumericContextAlarm> contextAlarmList) {
@@ -446,6 +455,8 @@ public class ProcessorData {
     }
 
     public void setDefaultEnumerationAlarm(Parameter p, EnumerationAlarm alarm) {
+        EnumeratedParameterType ptype = (EnumeratedParameterType) p.getParameterType();
+        keepAlarmConditions(ptype.getDefaultAlarm(), alarm);
         modifyEnumeratedTypeOverride(p, b -> b.setDefaultAlarm(alarm));
     }
 

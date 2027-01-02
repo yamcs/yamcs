@@ -52,7 +52,9 @@ import org.yamcs.xtce.AbsoluteTimeParameterType;
 import org.yamcs.xtce.AggregateArgumentType;
 import org.yamcs.xtce.AggregateDataType;
 import org.yamcs.xtce.AggregateParameterType;
+import org.yamcs.xtce.AlarmConditions;
 import org.yamcs.xtce.AlarmRanges;
+import org.yamcs.xtce.AlarmType;
 import org.yamcs.xtce.Algorithm;
 import org.yamcs.xtce.AncillaryData;
 import org.yamcs.xtce.Argument;
@@ -66,6 +68,7 @@ import org.yamcs.xtce.BinaryArgumentType;
 import org.yamcs.xtce.BinaryDataEncoding;
 import org.yamcs.xtce.BinaryParameterType;
 import org.yamcs.xtce.BooleanArgumentType;
+import org.yamcs.xtce.BooleanContextAlarm;
 import org.yamcs.xtce.BooleanExpression;
 import org.yamcs.xtce.BooleanParameterType;
 import org.yamcs.xtce.Calibrator;
@@ -420,6 +423,8 @@ public class XtceAssembler {
 
         if (ptype.getDefaultAlarm() != null) {
             doc.writeStartElement("DefaultAlarm");
+            writeAlarmAttributes(doc, ptype.getDefaultAlarm());
+            writeAlarmConditions(doc, ptype.getDefaultAlarm());
             writeEnumerationAlarm(doc, ptype.getDefaultAlarm().getAlarmList());
             doc.writeEndElement();// DefaultAlarm
         }
@@ -428,6 +433,8 @@ public class XtceAssembler {
             for (EnumerationContextAlarm eca : ptype.getContextAlarmList()) {
                 doc.writeStartElement("ContextAlarm");
 
+                writeAlarmAttributes(doc, eca);
+                writeAlarmConditions(doc, eca);
                 writeEnumerationAlarm(doc, eca.getAlarmList());
 
                 doc.writeStartElement("ContextMatch");
@@ -499,9 +506,8 @@ public class XtceAssembler {
         NumericAlarm alarm = ptype.getDefaultAlarm();
         if (alarm != null) {
             doc.writeStartElement("DefaultAlarm");
-            if (alarm.getMinViolations() != 1) {
-                doc.writeAttribute("minViolations", Integer.toString(alarm.getMinViolations()));
-            }
+            writeAlarmAttributes(doc, alarm);
+            writeAlarmConditions(doc, alarm);
             writeNumericAlarm(doc, alarm);
             doc.writeEndElement();
         }
@@ -510,6 +516,8 @@ public class XtceAssembler {
             doc.writeStartElement("ContextAlarmList");
             for (NumericContextAlarm nca : ptype.getContextAlarmList()) {
                 doc.writeStartElement("ContextAlarm");
+                writeAlarmAttributes(doc, nca);
+                writeAlarmConditions(doc, nca);
                 writeNumericAlarm(doc, nca);
                 doc.writeStartElement("ContextMatch");
                 writeMatchCriteria(doc, nca.getContextMatch());
@@ -543,9 +551,8 @@ public class XtceAssembler {
         NumericAlarm alarm = ptype.getDefaultAlarm();
         if (alarm != null) {
             doc.writeStartElement("DefaultAlarm");
-            if (alarm.getMinViolations() != 1) {
-                doc.writeAttribute("minViolations", Integer.toString(alarm.getMinViolations()));
-            }
+            writeAlarmAttributes(doc, alarm);
+            writeAlarmConditions(doc, alarm);
             writeNumericAlarm(doc, alarm);
             doc.writeEndElement();
         }
@@ -554,6 +561,8 @@ public class XtceAssembler {
             doc.writeStartElement("ContextAlarmList");
             for (NumericContextAlarm nca : ptype.getContextAlarmList()) {
                 doc.writeStartElement("ContextAlarm");
+                writeAlarmAttributes(doc, nca);
+                writeAlarmConditions(doc, nca);
                 writeNumericAlarm(doc, nca);
                 doc.writeStartElement("ContextMatch");
                 writeMatchCriteria(doc, nca.getContextMatch());
@@ -598,6 +607,35 @@ public class XtceAssembler {
         doc.writeEndElement();
     }
 
+    private void writeAlarmConditions(XMLStreamWriter doc, AlarmType alarm) throws XMLStreamException {
+        AlarmConditions conditions = alarm.getAlarmConditions();
+        if (conditions == null) {
+            return;
+        }
+        doc.writeStartElement("AlarmConditions");
+        writeAlarmCondition(doc, "WatchAlarm", conditions.getWatchAlarm());
+        writeAlarmCondition(doc, "WarningAlarm", conditions.getWarningAlarm());
+        writeAlarmCondition(doc, "DistressAlarm", conditions.getDistressAlarm());
+        writeAlarmCondition(doc, "CriticalAlarm", conditions.getCriticalAlarm());
+        writeAlarmCondition(doc, "SevereAlarm", conditions.getSevereAlarm());
+        doc.writeEndElement();
+    }
+
+    private void writeAlarmCondition(XMLStreamWriter doc, String elementName, MatchCriteria criteria)
+            throws XMLStreamException {
+        if (criteria != null) {
+            doc.writeStartElement(elementName);
+            writeMatchCriteria(doc, criteria);
+            doc.writeEndElement();
+        }
+    }
+
+    private void writeAlarmAttributes(XMLStreamWriter doc, AlarmType alarm) throws XMLStreamException {
+        if (alarm.getMinViolations() != 1) {
+            doc.writeAttribute("minViolations", Integer.toString(alarm.getMinViolations()));
+        }
+    }
+
     private static void writeNumericAlarm(XMLStreamWriter doc, NumericAlarm na) throws XMLStreamException {
         doc.writeStartElement("StaticAlarmRanges");
         AlarmRanges ar = na.getStaticAlarmRanges();
@@ -613,6 +651,9 @@ public class XtceAssembler {
 
     private static void writeEnumerationAlarm(XMLStreamWriter doc, List<EnumerationAlarmItem> list)
             throws XMLStreamException {
+        if (list.isEmpty()) {
+            return;
+        }
         doc.writeStartElement("EnumerationAlarmList");
         for (EnumerationAlarmItem eai : list) {
             doc.writeStartElement("EnumerationAlarm");
@@ -641,6 +682,26 @@ public class XtceAssembler {
 
         if (ptype.getEncoding() != null) {
             writeDataEncoding(doc, ptype.getEncoding());
+        }
+
+        if (ptype.getDefaultAlarm() != null) {
+            doc.writeStartElement("DefaultAlarm");
+            writeAlarmAttributes(doc, ptype.getDefaultAlarm());
+            writeAlarmConditions(doc, ptype.getDefaultAlarm());
+            doc.writeEndElement();// DefaultAlarm
+        }
+        if (ptype.getContextAlarmList() != null && !ptype.getContextAlarmList().isEmpty()) {
+            doc.writeStartElement("ContextAlarmList");
+            for (BooleanContextAlarm bca : ptype.getContextAlarmList()) {
+                doc.writeStartElement("ContextAlarm");
+                writeAlarmAttributes(doc, bca);
+                writeAlarmConditions(doc, bca);
+                doc.writeStartElement("ContextMatch");
+                writeMatchCriteria(doc, bca.getContextMatch());
+                doc.writeEndElement();// ContextMatch
+                doc.writeEndElement();// ContextAlarm
+            }
+            doc.writeEndElement();// ContextAlarmList
         }
 
         doc.writeEndElement();

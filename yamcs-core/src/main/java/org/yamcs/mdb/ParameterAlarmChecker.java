@@ -14,9 +14,13 @@ import org.yamcs.parameter.ParameterProcessorManager;
 import org.yamcs.protobuf.Pvalue.MonitoringResult;
 import org.yamcs.protobuf.Pvalue.RangeCondition;
 import org.yamcs.protobuf.Yamcs.Value.Type;
+import org.yamcs.xtce.AlarmConditions;
 import org.yamcs.xtce.AlarmLevels;
 import org.yamcs.xtce.AlarmRanges;
 import org.yamcs.xtce.AlarmType;
+import org.yamcs.xtce.BooleanAlarm;
+import org.yamcs.xtce.BooleanContextAlarm;
+import org.yamcs.xtce.BooleanParameterType;
 import org.yamcs.xtce.EnumeratedParameterType;
 import org.yamcs.xtce.EnumerationAlarm;
 import org.yamcs.xtce.EnumerationAlarm.EnumerationAlarmItem;
@@ -24,6 +28,7 @@ import org.yamcs.xtce.util.DoubleRange;
 import org.yamcs.xtce.EnumerationContextAlarm;
 import org.yamcs.xtce.FloatParameterType;
 import org.yamcs.xtce.IntegerParameterType;
+import org.yamcs.xtce.MatchCriteria;
 import org.yamcs.xtce.NumericAlarm;
 import org.yamcs.xtce.NumericContextAlarm;
 import org.yamcs.xtce.Parameter;
@@ -106,6 +111,8 @@ public class ParameterAlarmChecker {
             performAlarmCheckingEnumerated(processingCtx, (EnumeratedParameterType) ptype, pv);
         } else if (ptype instanceof IntegerParameterType) {
             performAlarmCheckingInteger(processingCtx, (IntegerParameterType) ptype, pv);
+        } else if (ptype instanceof BooleanParameterType) {
+            performAlarmCheckingBoolean(processingCtx, (BooleanParameterType) ptype, pv);
         }
     }
 
@@ -161,6 +168,7 @@ public class ParameterAlarmChecker {
         if (staticAlarmRanges != null) {
             checkStaticAlarmRanges(pv, intCalValue, staticAlarmRanges);
         }
+        raiseToMatchingCondition(processingCtx, pv, alarmType);
 
         // Notify when severity changes
         if (alarmReporter != null) {
@@ -220,6 +228,7 @@ public class ParameterAlarmChecker {
         if (staticAlarmRanges != null) {
             checkStaticAlarmRanges(pv, doubleCalValue, staticAlarmRanges);
         }
+        raiseToMatchingCondition(processingCtx, pv, alarmType);
 
         // Notify when severity changes
         if (alarmReporter != null) {
@@ -326,6 +335,7 @@ public class ParameterAlarmChecker {
                 pv.setMonitoringResult(MonitoringResult.SEVERE);
                 break;
             }
+            raiseToMatchingCondition(processingCtx, pv, alarm);
 
             if (alarmReporter != null) {
                 alarmReporter.reportEnumeratedParameterEvent(pv, alarm, minViolations);
@@ -336,6 +346,75 @@ public class ParameterAlarmChecker {
 
         if (alarmServer != null) {
             alarmServer.update(pv, minViolations, autoAck, latching);
+        }
+    }
+
+    private void performAlarmCheckingBoolean(ProcessingContext processingCtx, BooleanParameterType bpt,
+            ParameterValue pv) {
+        pv.setMonitoringResult(null);
+
+        BooleanAlarm alarm = bpt.getDefaultAlarm();
+        if (bpt.getContextAlarmList() != null) {
+            for (BooleanContextAlarm bca : bpt.getContextAlarmList()) {
+                MatchCriteriaEvaluator evaluator = pdata.getEvaluator(bca.getContextMatch());
+                if (evaluator.evaluate(processingCtx) == MatchResult.OK) {
+                    alarm = bca;
+                    break;
+                }
+            }
+        }
+
+        int minViolations = 1;
+        boolean autoAck = false;
+        boolean latching = false;
+        if (alarm != null) {
+            pv.setMonitoringResult(MonitoringResult.IN_LIMITS);
+            raiseToMatchingCondition(processingCtx, pv, alarm);
+            minViolations = alarm.getMinViolations();
+            autoAck = alarm.isAutoAck();
+            latching = alarm.isLatching();
+        }
+
+        if (alarmReporter != null) {
+            alarmReporter.reportNumericParameterEvent(pv, alarm, minViolations);
+        }
+        if (alarmServer != null) {
+            alarmServer.update(pv, minViolations, autoAck, latching);
+        }
+    }
+
+    private void raiseToMatchingCondition(ProcessingContext processingCtx, ParameterValue pv, AlarmType alarm) {
+        if (alarm == null || alarm.getAlarmConditions() == null) {
+            return;
+        }
+        AlarmConditions conditions = alarm.getAlarmConditions();
+        MonitoringResult result = MonitoringResult.IN_LIMITS;
+        if (matches(processingCtx, pv.getParameter(), conditions.getSevereAlarm())) {
+            result = MonitoringResult.SEVERE;
+        } else if (matches(processingCtx, pv.getParameter(), conditions.getCriticalAlarm())) {
+            result = MonitoringResult.CRITICAL;
+        } else if (matches(processingCtx, pv.getParameter(), conditions.getDistressAlarm())) {
+            result = MonitoringResult.DISTRESS;
+        } else if (matches(processingCtx, pv.getParameter(), conditions.getWarningAlarm())) {
+            result = MonitoringResult.WARNING;
+        } else if (matches(processingCtx, pv.getParameter(), conditions.getWatchAlarm())) {
+            result = MonitoringResult.WATCH;
+        }
+
+        if (pv.getMonitoringResult() == null || result.getNumber() > pv.getMonitoringResult().getNumber()) {
+            pv.setMonitoringResult(result);
+        }
+    }
+
+    private boolean matches(ProcessingContext processingCtx, Parameter p, MatchCriteria criteria) {
+        if (criteria == null) {
+            return false;
+        }
+        try {
+            return pdata.getEvaluator(criteria).evaluate(processingCtx) == MatchResult.OK;
+        } catch (RuntimeException e) {
+            log.warn("Cannot evaluate alarm condition {} of parameter {}", criteria, p.getQualifiedName(), e);
+            return false;
         }
     }
 }
