@@ -103,6 +103,7 @@ public final class Constants {
     public static final String ELEM_PARAMETER_INSTANCE = "ParameterInstance";
     public static final String ELEM_PARAMETER_INSTANCE_REF = "ParameterInstanceRef";
     public static final String ELEM_ARGUMENT_INSTANCE_REF = "ArgumentInstanceRef";
+    public static final String ELEM_ALARM_CONDITIONS = "AlarmConditions";
     public static final String ELEM_STATIC_ALARM_RANGES = "StaticAlarmRanges";
     public static final String ELEM_DEFAULT_ALARM = "DefaultAlarm";
     public static final String ELEM_FIXED = "Fixed";

@@ -499,6 +499,10 @@ public class XtceStaxReader extends AbstractStaxReader {
                 typeBuilder.setEncoding(readBinaryDataEncoding(spaceSystem));
             } else if (isStartElementWithName(ELEM_STRING_DATA_ENCODING)) {
                 typeBuilder.setEncoding(readStringDataEncoding(spaceSystem));
+            } else if (isStartElementWithName(ELEM_DEFAULT_ALARM)) {
+                typeBuilder.setDefaultAlarm(readBooleanDefaultAlarm(spaceSystem));
+            } else if (isStartElementWithName(ELEM_CONTEXT_ALARM_LIST)) {
+                typeBuilder.setContextAlarmList(readBooleanContextAlarmList(spaceSystem));
             } else if (isEndElementWithName(ELEM_BOOLEAN_PARAMETER_TYPE)) {
                 return incompleteType;
             } else {
@@ -837,7 +841,7 @@ public class XtceStaxReader extends AbstractStaxReader {
             } else if (isStartElementWithName(ELEM_BINARY_DATA_ENCODING)) {
                 throw new XMLStreamException("Cannot use a binary data encoding for float parameter type");
             } else if (isStartElementWithName(ELEM_DEFAULT_ALARM)) {
-                typeBuilder.setDefaultAlarm(readDefaultAlarm());
+                typeBuilder.setDefaultAlarm(readDefaultAlarm(spaceSystem));
             } else if (isStartElementWithName(ELEM_CONTEXT_ALARM_LIST)) {
                 typeBuilder.setContextAlarmList(readNumericContextAlarmList(spaceSystem));
             } else if (isStartElementWithName(ELEM_VALID_RANGE)) {
@@ -916,7 +920,7 @@ public class XtceStaxReader extends AbstractStaxReader {
         }
     }
 
-    private NumericAlarm readDefaultAlarm() throws XMLStreamException {
+    private NumericAlarm readDefaultAlarm(SpaceSystem spaceSystem) throws XMLStreamException {
         NumericAlarm na = new NumericAlarm();
         readAlarmAttributes(na);
 
@@ -925,7 +929,7 @@ public class XtceStaxReader extends AbstractStaxReader {
             if (isEndElementWithName(ELEM_DEFAULT_ALARM)) {
                 return na;
             } else if (xmlEvent.getEventType() == XMLStreamConstants.START_ELEMENT) {
-                readNumericAlarmElement(na);
+                readNumericAlarmElement(spaceSystem, na);
             }
         }
     }
@@ -940,7 +944,7 @@ public class XtceStaxReader extends AbstractStaxReader {
             if (isStartElementWithName(ELEM_CONTEXT_MATCH)) {
                 nca.setContextMatch(readMatchCriteria(spaceSystem, null));
             } else if (xmlEvent.getEventType() == XMLStreamConstants.START_ELEMENT) {
-                readNumericAlarmElement(nca);
+                readNumericAlarmElement(spaceSystem, nca);
             } else if (isEndElementWithName(ELEM_CONTEXT_ALARM)) {
                 return nca;
             } else {
@@ -949,9 +953,92 @@ public class XtceStaxReader extends AbstractStaxReader {
         }
     }
 
-    private void readNumericAlarmElement(NumericAlarm numericAlarm) throws XMLStreamException {
+    private void readNumericAlarmElement(SpaceSystem spaceSystem, NumericAlarm numericAlarm)
+            throws XMLStreamException {
         if (isStartElementWithName(ELEM_STATIC_ALARM_RANGES)) {
             numericAlarm.setStaticAlarmRanges(readAlarmRanges());
+        } else if (isStartElementWithName(ELEM_ALARM_CONDITIONS)) {
+            numericAlarm.setAlarmConditions(readAlarmConditions(spaceSystem));
+        }
+    }
+
+    private AlarmConditions readAlarmConditions(SpaceSystem spaceSystem) throws XMLStreamException {
+        log.trace(ELEM_ALARM_CONDITIONS);
+        AlarmConditions conditions = new AlarmConditions();
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName("WatchAlarm")) {
+                conditions.setWatchAlarm(readMatchCriteria(spaceSystem, null));
+            } else if (isStartElementWithName("WarningAlarm")) {
+                conditions.setWarningAlarm(readMatchCriteria(spaceSystem, null));
+            } else if (isStartElementWithName("DistressAlarm")) {
+                conditions.setDistressAlarm(readMatchCriteria(spaceSystem, null));
+            } else if (isStartElementWithName("CriticalAlarm")) {
+                conditions.setCriticalAlarm(readMatchCriteria(spaceSystem, null));
+            } else if (isStartElementWithName("SevereAlarm")) {
+                conditions.setSevereAlarm(readMatchCriteria(spaceSystem, null));
+            } else if (isEndElementWithName(ELEM_ALARM_CONDITIONS)) {
+                return conditions;
+            } else {
+                logUnknown();
+            }
+        }
+    }
+
+    private BooleanAlarm readBooleanDefaultAlarm(SpaceSystem spaceSystem) throws XMLStreamException {
+        BooleanAlarm alarm = new BooleanAlarm();
+        readAlarmAttributes(alarm);
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName(ELEM_ALARM_CONDITIONS)) {
+                alarm.setAlarmConditions(readAlarmConditions(spaceSystem));
+            } else if (isEndElementWithName(ELEM_DEFAULT_ALARM)) {
+                if (alarm.getAlarmConditions() == null) {
+                    log.warn("Ignoring boolean default alarm without AlarmConditions");
+                    return null;
+                }
+                return alarm;
+            } else {
+                logUnknown();
+            }
+        }
+    }
+
+    private List<BooleanContextAlarm> readBooleanContextAlarmList(SpaceSystem spaceSystem) throws XMLStreamException {
+        log.trace(ELEM_CONTEXT_ALARM_LIST);
+        List<BooleanContextAlarm> contextAlarmList = new ArrayList<>();
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName(ELEM_CONTEXT_ALARM)) {
+                BooleanContextAlarm alarm = readBooleanContextAlarm(spaceSystem);
+                if (alarm.getContextMatch() == null) {
+                    log.warn("Ignoring boolean context alarm without a supported ContextMatch");
+                } else {
+                    contextAlarmList.add(alarm);
+                }
+            } else if (isEndElementWithName(ELEM_CONTEXT_ALARM_LIST)) {
+                return contextAlarmList;
+            } else {
+                logUnknown();
+            }
+        }
+    }
+
+    private BooleanContextAlarm readBooleanContextAlarm(SpaceSystem spaceSystem) throws XMLStreamException {
+        log.trace(ELEM_CONTEXT_ALARM);
+        BooleanContextAlarm alarm = new BooleanContextAlarm();
+        readAlarmAttributes(alarm);
+        while (true) {
+            xmlEvent = xmlEventReader.nextEvent();
+            if (isStartElementWithName(ELEM_CONTEXT_MATCH)) {
+                alarm.setContextMatch(readMatchCriteria(spaceSystem, null));
+            } else if (isStartElementWithName(ELEM_ALARM_CONDITIONS)) {
+                alarm.setAlarmConditions(readAlarmConditions(spaceSystem));
+            } else if (isEndElementWithName(ELEM_CONTEXT_ALARM)) {
+                return alarm;
+            } else {
+                logUnknown();
+            }
         }
     }
 
@@ -1399,7 +1486,7 @@ public class XtceStaxReader extends AbstractStaxReader {
             } else if (isStartElementWithName(ELEM_BINARY_DATA_ENCODING)) {
                 throw new XMLStreamException("Cannot use a binary data encoding for integer parameters");
             } else if (isStartElementWithName(ELEM_DEFAULT_ALARM)) {
-                typeBuilder.setDefaultAlarm(readDefaultAlarm());
+                typeBuilder.setDefaultAlarm(readDefaultAlarm(spaceSystem));
             } else if (isStartElementWithName(ELEM_CONTEXT_ALARM_LIST)) {
                 typeBuilder.setNumericContextAlarmList(readNumericContextAlarmList(spaceSystem));
             } else if (isStartElementWithName(ELEM_VALID_RANGE)) {
@@ -1866,7 +1953,7 @@ public class XtceStaxReader extends AbstractStaxReader {
             } else if (isStartElementWithName(ELEM_ENUMERATION_LIST)) {
                 readEnumerationList(typeBuilder);
             } else if (isStartElementWithName(ELEM_DEFAULT_ALARM)) {
-                typeBuilder.setDefaultAlarm(readEnumerationAlarm(typeBuilder));
+                typeBuilder.setDefaultAlarm(readEnumerationAlarm(spaceSystem, typeBuilder));
             } else if (isStartElementWithName(ELEM_CONTEXT_ALARM_LIST)) {
                 typeBuilder.setContextAlarmList(readEnumerationContextAlarmList(spaceSystem, typeBuilder));
             } else if (isEndElementWithName(ELEM_ENUMERATED_PARAMETER_TYPE)) {
@@ -1904,8 +1991,10 @@ public class XtceStaxReader extends AbstractStaxReader {
             xmlEvent = xmlEventReader.nextEvent();
             if (isStartElementWithName(ELEM_CONTEXT_MATCH)) {
                 eca.setContextMatch(readMatchCriteria(spaceSystem, null));
+            } else if (isStartElementWithName(ELEM_ALARM_CONDITIONS)) {
+                eca.setAlarmConditions(readAlarmConditions(spaceSystem));
             } else if (xmlEvent.getEventType() == XMLStreamConstants.START_ELEMENT) {
-                EnumerationAlarm a = readEnumerationAlarm(enumParamType);
+                EnumerationAlarm a = readEnumerationAlarm(spaceSystem, enumParamType);
                 eca.setAlarmList(a.getAlarmList());
 
             } else if (isEndElementWithName(ELEM_CONTEXT_ALARM)) {
@@ -1941,8 +2030,8 @@ public class XtceStaxReader extends AbstractStaxReader {
         }
     }
 
-    private EnumerationAlarm readEnumerationAlarm(EnumeratedDataType.Builder<?> enumParamType)
-            throws XMLStreamException {
+    private EnumerationAlarm readEnumerationAlarm(SpaceSystem spaceSystem,
+            EnumeratedDataType.Builder<?> enumParamType) throws XMLStreamException {
         checkStartElementPreconditions();
         String tag = xmlEvent.asStartElement().getName().getLocalPart();
         EnumerationAlarm alarm = new EnumerationAlarm();
@@ -1973,6 +2062,8 @@ public class XtceStaxReader extends AbstractStaxReader {
                 }
                 AlarmLevels level = getAlarmLevel(readMandatoryAttribute("alarmLevel", xmlEvent.asStartElement()));
                 alarm.addAlarm(label, level);
+            } else if (isStartElementWithName(ELEM_ALARM_CONDITIONS)) {
+                alarm.setAlarmConditions(readAlarmConditions(spaceSystem));
             } else if (isEndElementWithName(tag)) {
                 return alarm;
             }
