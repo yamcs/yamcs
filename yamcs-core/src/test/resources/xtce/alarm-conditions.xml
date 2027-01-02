@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<SpaceSystem xmlns="http://www.omg.org/spec/XTCE/20180204" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" name="AlarmConditions"
+	xsi:schemaLocation="http://www.omg.org/spec/XTCE/20180204 https://www.omg.org/spec/XTCE/20180204/SpaceSystem.xsd">
+	<TelemetryMetaData>
+		<ParameterTypeSet>
+			<IntegerParameterType name="mode_t" signed="false">
+				<IntegerDataEncoding sizeInBits="8"/>
+			</IntegerParameterType>
+			<BooleanParameterType name="flag_t">
+				<IntegerDataEncoding sizeInBits="8"/>
+				<DefaultAlarm minViolations="2">
+					<AlarmConditions>
+						<WarningAlarm>
+							<Comparison parameterRef="flag" value="False"/>
+						</WarningAlarm>
+						<CriticalAlarm>
+							<ComparisonList>
+								<Comparison parameterRef="flag" value="False"/>
+								<Comparison parameterRef="mode" value="3"/>
+							</ComparisonList>
+						</CriticalAlarm>
+					</AlarmConditions>
+				</DefaultAlarm>
+				<ContextAlarmList>
+					<ContextAlarm>
+						<AlarmConditions>
+							<WatchAlarm>
+								<Comparison parameterRef="flag" value="True"/>
+							</WatchAlarm>
+						</AlarmConditions>
+						<ContextMatch>
+							<Comparison parameterRef="mode" value="9"/>
+						</ContextMatch>
+					</ContextAlarm>
+				</ContextAlarmList>
+			</BooleanParameterType>
+			<BooleanParameterType name="payload_t">
+				<IntegerDataEncoding sizeInBits="8"/>
+				<DefaultAlarm>
+					<AlarmConditions>
+						<WarningAlarm>
+							<Comparison parameterRef="payload" value="0" useCalibratedValue="false"/>
+						</WarningAlarm>
+					</AlarmConditions>
+				</DefaultAlarm>
+				<ContextAlarmList>
+					<ContextAlarm>
+						<ContextMatch>
+							<CustomAlgorithm name="unsupported"/>
+						</ContextMatch>
+					</ContextAlarm>
+				</ContextAlarmList>
+			</BooleanParameterType>
+			<IntegerParameterType name="version_t" signed="false">
+				<IntegerDataEncoding sizeInBits="8"/>
+				<DefaultAlarm>
+					<AlarmConditions>
+						<SevereAlarm>
+							<Comparison parameterRef="version" comparisonOperator="!=" value="7"/>
+						</SevereAlarm>
+					</AlarmConditions>
+				</DefaultAlarm>
+			</IntegerParameterType>
+			<EnumeratedParameterType name="state_t">
+				<IntegerDataEncoding sizeInBits="8"/>
+				<EnumerationList>
+					<Enumeration value="0" label="OFF"/>
+					<Enumeration value="1" label="ON"/>
+				</EnumerationList>
+				<DefaultAlarm>
+					<AlarmConditions>
+						<DistressAlarm>
+							<Comparison parameterRef="mode" value="3"/>
+						</DistressAlarm>
+					</AlarmConditions>
+					<EnumerationAlarmList>
+						<EnumerationAlarm enumerationLabel="OFF" alarmLevel="warning"/>
+					</EnumerationAlarmList>
+				</DefaultAlarm>
+				<ContextAlarmList>
+					<ContextAlarm>
+						<AlarmConditions>
+							<WatchAlarm>
+								<Comparison parameterRef="state" value="ON"/>
+							</WatchAlarm>
+						</AlarmConditions>
+						<EnumerationAlarmList>
+							<EnumerationAlarm enumerationLabel="OFF" alarmLevel="severe"/>
+						</EnumerationAlarmList>
+						<ContextMatch>
+							<Comparison parameterRef="mode" value="9"/>
+						</ContextMatch>
+					</ContextAlarm>
+				</ContextAlarmList>
+			</EnumeratedParameterType>
+			<FloatParameterType name="temp_t" sizeInBits="32">
+				<FloatDataEncoding sizeInBits="32"/>
+				<DefaultAlarm>
+					<AlarmConditions>
+						<WatchAlarm>
+							<Comparison parameterRef="mode" value="3"/>
+						</WatchAlarm>
+						<SevereAlarm>
+							<Comparison parameterRef="other" value="1"/>
+						</SevereAlarm>
+					</AlarmConditions>
+					<StaticAlarmRanges>
+						<WarningRange minInclusive="0" maxInclusive="50"/>
+					</StaticAlarmRanges>
+				</DefaultAlarm>
+			</FloatParameterType>
+		</ParameterTypeSet>
+		<ParameterSet>
+			<Parameter parameterTypeRef="mode_t" name="mode"/>
+			<Parameter parameterTypeRef="flag_t" name="flag"/>
+			<Parameter parameterTypeRef="version_t" name="version"/>
+			<Parameter parameterTypeRef="state_t" name="state"/>
+			<Parameter parameterTypeRef="temp_t" name="temp"/>
+			<Parameter parameterTypeRef="mode_t" name="other"/>
+			<Parameter parameterTypeRef="payload_t" name="payload"/>
+		</ParameterSet>
+		<ContainerSet>
+			<SequenceContainer name="packet">
+				<EntryList>
+					<ParameterRefEntry parameterRef="mode"/>
+					<ParameterRefEntry parameterRef="flag"/>
+					<ParameterRefEntry parameterRef="version"/>
+					<ParameterRefEntry parameterRef="state"/>
+					<ParameterRefEntry parameterRef="temp"/>
+				</EntryList>
+			</SequenceContainer>
+			<SequenceContainer name="packet2">
+				<EntryList>
+					<ParameterRefEntry parameterRef="other"/>
+					<ParameterRefEntry parameterRef="payload"/>
+				</EntryList>
+			</SequenceContainer>
+		</ContainerSet>
+	</TelemetryMetaData>
+</SpaceSystem>
